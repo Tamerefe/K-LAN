@@ -49,11 +49,14 @@ game_state = {
     "timer": 0,
     "eliminated": []
 }
+game_task = None  # çalışan oyun döngüsü (asyncio.Task)
 
 async def send_state():
     """Oyun durumunu tüm oyunculara gönder"""
     state = {
-        "players": [{"id": pid, "name": p["name"], "score": p["score"], "alive": pid in game_state["alive"]} 
+        # Lobide (oyun başlamadan) herkes hayatta sayılır
+        "players": [{"id": pid, "name": p["name"], "score": p["score"],
+                     "alive": pid in game_state["alive"] or not game_state["started"]}
                     for pid, p in players.items()],
         "started": game_state["started"],
         "phase": game_state["phase"],
@@ -61,32 +64,27 @@ async def send_state():
         "round": game_state["round"],
         "current_task": game_state["current_task"],
         "timer": game_state["timer"],
-        "alive_count": len(game_state["alive"]),
+        "alive_count": len(game_state["alive"]) if game_state["started"] else len(players),
         "eliminated": game_state["eliminated"]
     }
     await broadcast(build_payload("state", **state))
 
 async def handle_game_message(ws, data):
     """Oyundan gelen mesajları işle"""
+    global game_task
     typ = data.get("type")
-    
-    if typ == "join":
-        pid = player_by_ws.get(ws)
-        if not pid:
-            return
-        name = data.get("name", "Guest")
-        players[pid]["name"] = name
-        await ws.send_str(build_payload("joined", pid=pid))
-        await send_state()
-        return
-    
+    # ("join" mesajını lan_server karşılar; isim orada temizlenir)
+
     pid = player_by_ws.get(ws)
     if not pid:
         return
     
     if typ == "start_game":
-        if not game_state["started"] and len(players) >= MIN_PLAYERS:
-            await start_game()
+        game_running = game_task is not None and not game_task.done()
+        if not game_state["started"] and not game_running and len(players) >= MIN_PLAYERS:
+            # Oyun döngüsü arka planda çalışır; aksi halde "Başlat"a basan
+            # oyuncunun bağlantısı oyun bitene kadar kilitlenir.
+            game_task = asyncio.create_task(start_game())
     
     elif typ == "submit_action":
         if game_state["phase"] == "task" and pid in game_state["alive"]:
@@ -100,10 +98,14 @@ async def handle_game_message(ws, data):
     elif typ == "vote":
         if game_state["phase"] == "meeting" and pid in game_state["alive"]:
             target = data.get("target")
+            if target != "skip" and target not in game_state["alive"]:
+                return
             game_state["votes"][pid] = target
             await send_state()
     
     elif typ == "reset_game":
+        if game_task is not None and not game_task.done():
+            game_task.cancel()
         await reset_game()
 
 async def start_game():
@@ -118,6 +120,7 @@ async def start_game():
     game_state["progress"] = 0
     game_state["round"] = 0
     game_state["eliminated"] = []
+    game_state["roles"] = {}
     
     player_ids = list(players.keys())
     saboteur_id = random.choice(player_ids)
@@ -230,7 +233,7 @@ async def end_meeting():
             game_state["alive"].discard(eliminated_pid)
             game_state["eliminated"].append(eliminated_pid)
             
-            eliminated_name = players[eliminated_pid]["name"]
+            eliminated_name = players.get(eliminated_pid, {}).get("name", "Ayrılan oyuncu")
             was_saboteur = game_state["roles"][eliminated_pid] == "saboteur"
             
             await broadcast(build_payload("player_eliminated", pid=eliminated_pid, name=eliminated_name, was_saboteur=was_saboteur))
@@ -265,12 +268,24 @@ async def end_game(winner):
                 players[pid]["score"] += 100
     else:
         saboteur_pid = game_state["saboteur"]
-        if saboteur_pid:
+        if saboteur_pid in players:
             players[saboteur_pid]["score"] += 200
     
     await send_state()
     await broadcast(build_payload("game_ended", winner=winner, saboteur_pid=game_state["saboteur"], 
                                   saboteur_name=players.get(game_state["saboteur"], {}).get("name", "Unknown")))
+
+async def on_player_joined(ws, pid):
+    """Oyun sürerken sayfası yenilenen oyuncuya rolünü ve o anki aşamayı yeniden gönder"""
+    if not game_state["started"] or pid not in game_state["roles"]:
+        return
+    role = game_state["roles"][pid]
+    await ws.send_str(build_payload("your_role", role=role, is_saboteur=(role == "saboteur")))
+    await ws.send_str(build_payload("game_started"))
+    if game_state["phase"] == "task":
+        await ws.send_str(build_payload("task_started", task=game_state["current_task"], time=game_state["timer"]))
+    elif game_state["phase"] == "meeting":
+        await ws.send_str(build_payload("meeting_started", time=game_state["timer"]))
 
 async def reset_game():
     """Oyunu sıfırla"""
@@ -342,16 +357,16 @@ button:active { transform: translateY(0); }
 <body>
 <div class="container">
 <h1>TRUST NO ONE</h1>
-<div id="join-screen" class="glass-card"><h2>Oyuna Katıl</h2><input type="text" id="playerName" placeholder="Adınızı girin" maxlength="24"><button id="joinBtn">Katıl</button></div>
+<div id="join-screen" class="glass-card"><h2>Oyuna Katıl</h2><input type="text" id="playerName" data-klan-name placeholder="Adınızı girin" maxlength="24"><button id="joinBtn" data-klan-join>Katıl</button></div>
 <div id="game-screen">
 <div id="roleCard" class="glass-card hidden"><h3>Rolün</h3><div id="roleBadge" class="role-badge"></div><p id="roleDesc"></p></div>
 <div class="glass-card"><h3>Görev İlerlemesi</h3><div class="progress-container"><div class="progress-bar" id="progressBar" style="width: 0%"><span id="progressText">0%</span></div></div><div style="text-align: center; margin-top: 10px;"><strong>Tur:</strong> <span id="roundNumber">0</span></div></div>
 <div id="timerDisplay" class="timer hidden"></div>
 <div id="taskPhase" class="hidden"><div class="task-card" id="taskCard">Gorev bekleniyor...</div><div class="action-buttons"><button class="btn-do" id="doBtn">DO TASK</button><button class="btn-skip" id="skipBtn">SKIP</button><button class="btn-sabotage" id="sabotageBtn" style="display:none;">SABOTAGE</button></div><p id="yourChoice" style="text-align: center; font-size: 1.2em; margin-top: 10px;"></p></div>
 <div id="meetingPhase" class="hidden"><div class="glass-card"><h2 style="text-align: center;">Oylama Zamanı</h2><p style="text-align: center; margin: 10px 0;">Kimi elemek istersiniz?</p><div id="voteButtons" class="action-buttons"></div><p id="yourVote" style="text-align: center; font-size: 1.2em; margin-top: 10px;"></p></div></div>
-<div id="lobbyPhase" class="hidden"><div class="glass-card" style="text-align: center;"><h2 style="margin-bottom: 20px;">Lobi</h2><p id="lobbyMessage" style="font-size: 1.2em; margin-bottom: 20px; color: #F59E0B;">Diger oyuncular bekleniyor...</p><button class="btn-start" id="startGameBtn" disabled>OYUNU BASLAT</button><p style="margin-top: 20px; opacity: 0.7;">Minimum 3 oyuncu gerekli</p></div></div>
+<div id="lobbyPhase" class="hidden"><div class="glass-card" style="text-align: center;"><h2 style="margin-bottom: 20px;">Lobi</h2><p id="lobbyMessage" style="font-size: 1.2em; margin-bottom: 20px; color: #F59E0B;">Diger oyuncular bekleniyor...</p><button class="btn-start" id="startGameBtn" data-host-only disabled>OYUNU BASLAT</button><p data-guest-only style="font-size: 1.1em; opacity: 0.85;">Oyunu host başlatacak</p><p style="margin-top: 20px; opacity: 0.7;">Minimum 3 oyuncu gerekli</p></div></div>
 <div class="glass-card"><h3>Oyuncular (<span id="aliveCount">0</span> hayatta)</h3><div class="players-grid" id="playersList"></div></div>
-<div class="glass-card" style="text-align: center;"><button class="btn-skip" id="resetBtn">YENI OYUN</button></div>
+<div class="glass-card" style="text-align: center;"><button class="btn-skip" id="resetBtn" data-host-only>YENI OYUN</button></div>
 </div>
 </div>
 <div class="announcement" id="announcement"></div>
@@ -384,12 +399,14 @@ document.getElementById('resetBtn').onclick=resetGame;
 import lan.lan_server as server
 server.handle_game_message = handle_game_message
 server.send_state = send_state
+server.on_player_joined = on_player_joined
+server.HOST_ONLY_MESSAGES = {"start_game", "reset_game"}
 
 def main():
     print("Trust No One - LAN Edition")
     print("=" * 50)
     app = create_app(INDEX_HTML)
-    run_server(app, port=8080)
+    run_server(app)
 
 if __name__ == "__main__":
     main()

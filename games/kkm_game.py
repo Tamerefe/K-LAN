@@ -75,7 +75,8 @@ async def round_timeout(idx):
 
 def all_submitted():
     if not current_round: return False
-    return len(current_round["choices"]) >= len(players) and len(players) > 0
+    submitted = sum(1 for pid in current_round["choices"] if pid in players)
+    return submitted >= len(players) and len(players) > 0
 
 async def end_round():
     global current_round
@@ -102,7 +103,8 @@ async def end_round():
             if "kiss" in ch:   sc += 1 if freq["kiss"][ch["kiss"]]   > 1 else 0
             if "kill" in ch:   sc += 1 if freq["kill"][ch["kill"]]   > 1 else 0
             if "marry" in ch:  sc += 2 if freq["marry"][ch["marry"]] > 1 else 0
-            players[pid]["score"] += sc
+            if pid in players:  # seçimini yapıp odadan çıkan oyuncu puan almaz
+                players[pid]["score"] += sc
 
     # Tur sonucu yayınla
     await broadcast(build_payload("round_end", triplet=current_round["triplet"], choices=choices, players=players))
@@ -135,10 +137,17 @@ async def handle_game_message(ws, data):
             return
         await handle_submit(pid, data.get("data") or {})
 
+async def on_player_left(pid):
+    """Ayrılan oyuncu yüzünden tur beklemesin: kalan herkes seçtiyse turu bitir"""
+    if current_round and current_round.get("open") and all_submitted():
+        await end_round()
+
 # LAN server'ın handle_game_message fonksiyonunu override et
 import lan.lan_server as lan_module
 lan_module.handle_game_message = handle_game_message
+lan_module.on_player_left = on_player_left
 lan_module.send_state = send_state
+lan_module.HOST_ONLY_MESSAGES = {"start_round"}
 
 # --- HTML Arayüzü ---
 INDEX_HTML = r"""<!doctype html>
@@ -175,9 +184,9 @@ INDEX_HTML = r"""<!doctype html>
 
     <div id="join" class="card">
       <div class="row">
-        <input id="name" placeholder="İsmin (örn. Tamer)" />
-        <button id="joinBtn">Odaya Katıl</button>
-        <button id="hostStartBtn" title="Yeni tur başlat (sadece bir kişi sunsun)">Yeni Tur Başlat</button>
+        <input id="name" data-klan-name placeholder="İsmin (örn. Tamer)" />
+        <button id="joinBtn" data-klan-join>Odaya Katıl</button>
+        <button id="hostStartBtn" data-host-only title="Yeni turu host başlatır">Yeni Tur Başlat</button>
       </div>
       <div class="footer">Bu sayfayı aynı ağdaki herkes açabilir: <span id="hostUrl" class="pill"></span></div>
     </div>
@@ -255,7 +264,6 @@ function renderTriplet(names){
 function connect(){
   const proto = location.protocol==="https:" ? "wss" : "ws";
   ws = new WebSocket(proto + "://" + location.host + "/ws");
-  ws.onopen = ()=>{ if(pid){ ws.send(JSON.stringify({type:"resume", pid:pid})); } };
   ws.onmessage = (ev)=>{
     try{
       const msg = JSON.parse(ev.data);
@@ -290,7 +298,7 @@ function connect(){
       }
     }catch(e){console.error(e);}
   };
-  ws.onclose = ()=>{ setTimeout(connect, 800); };
+  // bağlantı koparsa ortak lobi katmanı sayfayı yenileyip aynı oyuncu olarak geri bağlar
 }
 
 window.addEventListener("load", ()=>{
@@ -299,7 +307,9 @@ window.addEventListener("load", ()=>{
 
   $("joinBtn").onclick = ()=>{
     const name = $("name").value.trim() || "Guest";
-    ws.send(JSON.stringify({type:"join", name}));
+    const send = ()=> ws.send(JSON.stringify({type:"join", name}));
+    if(ws.readyState === WebSocket.OPEN){ send(); }
+    else { ws.addEventListener("open", send, {once:true}); }
   };
   $("hostStartBtn").onclick = ()=>{ ws.send(JSON.stringify({type:"start_round"})); };
   connect();
@@ -314,7 +324,7 @@ def main():
     print(f"📂 {len(CHARACTERS)} karakter yüklendi")
     
     app = create_app(INDEX_HTML)
-    run_server(app, port=8080)
+    run_server(app)
 
 if __name__ == "__main__":
     main()

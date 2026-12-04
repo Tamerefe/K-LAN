@@ -23,12 +23,22 @@ Bu klasör, LAN üzerinden oynanabilen çok oyunculu oyunları içerir.
 - **Başlatma:** `python games/trustnoone_game.py`
 - **Oyuncu:** 3+ kişi (minimum)
 
+### 💰 Money Bags
+- **Dosya:** `money_bags_game.py`
+- **Açıklama:** Biri parayı 10 torbadan birine saklar, diğeri bulmaya çalışır; roller her tur değişir
+- **Başlatma:** `python games/money_bags_game.py`
+- **Oyuncu:** 2 kişi oynar (fazlası izler)
+
 ## Yeni Oyun Ekleme
 
 1. Bu klasörde `yeni_oyun_game.py` adında dosya oluşturun
 2. Dosya adı `*_game.py` formatında olmalıdır
 3. `main()` fonksiyonu eklemeyi unutmayın
 4. Oyun otomatik olarak ana menüde görünecektir
+5. İsim kutusuna `data-klan-name`, katıl butonuna `data-klan-join` ekleyin: bağlantı kopup
+   sayfa yenilenince oyuncu otomatik olarak aynı kişi olarak geri katılır
+6. Oyuncuya özel bilgileri (kart, rol...) `on_player_joined` içinde gönderin; bu fonksiyon
+   geri dönen oyuncu için de çağrılır
 
 ## Şablon
 
@@ -49,7 +59,7 @@ INDEX_HTML = """
 def main():
     print("🎮 Oyun Adı")
     app = create_app(INDEX_HTML)
-    run_server(app, port=8080)
+    run_server(app)  # port: --port N, yoksa 8080
 
 if __name__ == "__main__":
     main()

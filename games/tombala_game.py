@@ -9,8 +9,8 @@ import sys
 # LAN server modülünü ekle
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from lan.lan_server import (
-    create_app, run_server, broadcast, build_payload, 
-    players, player_by_ws, clients
+    create_app, run_server, broadcast, build_payload,
+    players, player_by_ws, clients, host_id
 )
 
 # --- Oyun Ayarları ---
@@ -25,6 +25,7 @@ game_state = {
     "cinko1_winner": None,    # İlk çinko kazananı
     "cinko2_winner": None,    # İkinci çinko kazananı
     "tombala_winner": None,   # Tombala kazananı
+    "game_id": 0,             # Her başlat/sıfırla'da artar; eski çekiliş döngülerini durdurur
 }
 
 def generate_tombala_card():
@@ -95,6 +96,7 @@ async def send_state():
     """Oyun durumunu tüm oyunculara gönder"""
     state = {
         "players": [{"id": pid, "name": p["name"], "score": p["score"]} for pid, p in players.items()],
+        "host_id": host_id(),
         "started": game_state["started"],
         "drawn_numbers": game_state["drawn_numbers"],
         "last_number": game_state["drawn_numbers"][-1] if game_state["drawn_numbers"] else None,
@@ -112,11 +114,12 @@ async def handle_game_message(ws, data):
         return
     
     typ = data.get("type")
-    
+    # start_game / draw_number / reset_game yalnızca host'tan gelir (HOST_ONLY_MESSAGES)
+
     if typ == "start_game":
         if not game_state["started"]:
             await start_game()
-    
+
     elif typ == "draw_number":
         if game_state["started"] and not game_state["tombala_winner"]:
             await draw_number()
@@ -138,6 +141,7 @@ async def handle_game_message(ws, data):
 
 async def start_game():
     """Oyunu başlat ve her oyuncuya kart ver"""
+    game_state["game_id"] += 1
     game_state["started"] = True
     game_state["drawn_numbers"] = []
     game_state["player_cards"] = {}
@@ -163,12 +167,14 @@ async def start_game():
     
     # Otomatik çekim başlat
     if AUTO_DRAW_INTERVAL:
-        asyncio.create_task(auto_draw_loop())
+        asyncio.create_task(auto_draw_loop(game_state["game_id"]))
 
-async def auto_draw_loop():
-    """Otomatik sayı çekme döngüsü"""
+async def auto_draw_loop(game_id):
+    """Otomatik sayı çekme döngüsü (yalnızca başlatıldığı oyun için çalışır)"""
     while game_state["started"] and not game_state["tombala_winner"]:
         await asyncio.sleep(AUTO_DRAW_INTERVAL)
+        if game_state["game_id"] != game_id or not game_state["started"] or game_state["tombala_winner"]:
+            break
         if len(game_state["drawn_numbers"]) < 90:
             await draw_number()
         else:
@@ -231,8 +237,22 @@ async def check_tombala_claim(pid):
         # Yanlış iddia
         await broadcast(build_payload("wrong_claim", pid=pid, claim_type="tombala"))
 
+async def on_player_joined(ws, pid):
+    """Oyun sürerken katılana kart ver; bağlantısı kopup dönene kendi kartını yeniden gönder"""
+    if not game_state["started"]:
+        return
+    finished = bool(game_state["tombala_winner"])
+    if pid not in game_state["player_cards"]:
+        if finished:
+            return  # oyun bitti: yeni gelen bir sonraki oyunu bekler
+        game_state["player_cards"][pid] = generate_tombala_card()
+    await ws.send_str(build_payload("your_card", card=game_state["player_cards"][pid]))
+    if not finished:
+        await ws.send_str(build_payload("game_started"))
+
 async def reset_game():
     """Oyunu sıfırla"""
+    game_state["game_id"] += 1
     game_state["started"] = False
     game_state["drawn_numbers"] = []
     game_state["player_cards"] = {}
@@ -785,8 +805,8 @@ INDEX_HTML = """
         
         <div id="join-screen">
             <h2>🎮 Oyuna Katıl</h2>
-            <input type="text" id="playerName" placeholder="Adınızı girin" maxlength="24">
-            <button onclick="joinGame()">Katıl</button>
+            <input type="text" id="playerName" data-klan-name placeholder="Adınızı girin" maxlength="24">
+            <button onclick="joinGame()" data-klan-join>Katıl</button>
         </div>
         
         <div id="game-screen">
@@ -833,12 +853,12 @@ INDEX_HTML = """
             
             <!-- Controls -->
             <div class="controls">
-                <button class="btn-start" onclick="startGame()" id="btnStart">Oyunu Başlat</button>
-                <button class="btn-draw" onclick="drawNumber()" id="btnDraw" style="display:none;">Sayı Çek</button>
+                <button class="btn-start" onclick="startGame()" id="btnStart" data-host-only>Oyunu Başlat</button>
+                <button class="btn-draw" onclick="drawNumber()" id="btnDraw" data-host-only style="display:none;">Sayı Çek</button>
                 <button class="btn-claim" onclick="claimCinko1()" id="btnCinko1" style="display:none;">1. Çinko!</button>
                 <button class="btn-claim" onclick="claimCinko2()" id="btnCinko2" style="display:none;">2. Çinko!</button>
                 <button class="btn-claim" onclick="claimTombala()" id="btnTombala" style="display:none;">TOMBALA!</button>
-                <button class="btn-reset" onclick="resetGame()" id="btnReset" style="display:none;">Yeni Oyun</button>
+                <button class="btn-reset" onclick="resetGame()" id="btnReset" data-host-only style="display:none;">Yeni Oyun</button>
             </div>
             
             <!-- Game Layout -->
@@ -887,7 +907,18 @@ INDEX_HTML = """
         let drawnNumbers = [];
         let autoDrawTimer = null;
         let countdownInterval = null;
-        let isHost = false;
+        let lastState = null;
+
+        // Oyun durumuna göre Başlat / Sayı Çek / Yeni Oyun. Bu butonlar data-host-only:
+        // misafirlerde ortak lobi katmanı gizler, sunucu da yalnızca host'tan kabul eder.
+        function applyGameControls() {
+            const show = (id, on) => { document.getElementById(id).style.display = on ? 'inline-flex' : 'none'; };
+            const started = lastState ? lastState.started : false;
+            const finished = lastState ? !!lastState.tombala_winner : false;
+            show('btnStart', !started);
+            show('btnDraw', started && !finished);
+            show('btnReset', started);
+        }
         
         function joinGame() {
             const name = document.getElementById('playerName').value.trim() || 'Guest';
@@ -914,15 +945,17 @@ INDEX_HTML = """
                 document.getElementById('join-screen').style.display = 'none';
                 document.getElementById('game-screen').style.display = 'block';
                 initNumbersGrid();
-                
-                // İlk oyuncu host olur
-                if (data.pid === 1) {
-                    isHost = true;
+                // Sunucu "state"i "joined"dan önce gönderir; kimliğimiz belli olunca lobiyi yeniden çiz
+                if (lastState) {
+                    updateLobby(lastState);
+                    applyGameControls();
                 }
             }
             else if (data.type === 'state') {
+                lastState = data;
                 updateState(data);
                 updateLobby(data);
+                applyGameControls();
             }
             else if (data.type === 'your_card') {
                 myCard = data.card;
@@ -937,7 +970,8 @@ INDEX_HTML = """
                 document.getElementById('btnCinko2').style.display = 'inline-flex';
                 document.getElementById('btnTombala').style.display = 'inline-flex';
                 document.getElementById('btnReset').style.display = 'inline-flex';
-                
+                applyGameControls();
+
                 // Auto-draw countdown başlat
                 startAutoDrawCountdown();
             }
@@ -1065,7 +1099,7 @@ INDEX_HTML = """
                 lobbyPlayers.innerHTML = data.players.map((p, idx) => `
                     <div class="player-item">
                         <span class="player-name">
-                            ${idx === 0 ? '<span class="host-badge">HOST</span>' : ''}
+                            ${p.id === data.host_id ? '<span class="host-badge">HOST</span>' : ''}
                             <strong>${p.name}</strong>
                             ${p.id === myPid ? '(Sen)' : ''}
                         </span>
@@ -1209,12 +1243,14 @@ INDEX_HTML = """
 import lan.lan_server as server
 server.handle_game_message = handle_game_message
 server.send_state = send_state
+server.on_player_joined = on_player_joined
+server.HOST_ONLY_MESSAGES = {"start_game", "draw_number", "reset_game"}
 
 def main():
     print("🎲 Tombala (Bingo) - LAN Edition")
     print("=" * 50)
     app = create_app(INDEX_HTML)
-    run_server(app, port=8080)
+    run_server(app)
 
 if __name__ == "__main__":
     main()

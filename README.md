@@ -42,6 +42,8 @@ K-LAN/
 │   ├── tombala_game.py       # Tombala (Bingo) oyunu
 │   ├── kkm_game.py           # Kiss-Kill-Marry oyunu
 │   ├── trustnoone_game.py    # Trust No One (sosyal dedüksiyon)
+│   ├── money_bags_game.py    # Money Bags (para saklama / tahmin)
+│   ├── character.txt         # KKM karakter listesi
 │   └── README.md             # Oyun dökümantasyonu
 └── lan/                       # LAN server altyapısı
     ├── lan_server.py         # WebSocket sunucu
@@ -55,6 +57,9 @@ K-LAN/
 - **LAN Desteği**: Aynı ağdaki tüm cihazlardan oynanabilir
 - **WebSocket Tabanlı**: Gerçek zamanlı çok oyunculu deneyim
 - **Web Arayüzü**: Tarayıcıdan oynanır, kurulum gerektirmez
+- **Telefonla Katılım**: Paneldeki QR kodu okutup odaya girin
+- **Host / Lobi**: Oyunu yalnızca host başlatır ve yönetir
+- **Kopunca Geri Dönme**: Bağlantısı kopan oyuncu skoru, kartı ve rolüyle geri döner
 - **Cross-Platform**: Windows, macOS, Linux desteği
 - **Özelleştirilebilir**: `character.txt` ile karakter listesini düzenleyin
 
@@ -139,14 +144,47 @@ python games/tombala_game.py
 
 # Trust No One
 python games/trustnoone_game.py
+
+# Money Bags
+python games/money_bags_game.py
+```
+
+Port vermek için `--port` kullanın (varsayılan 8080):
+
+```powershell
+python games/tombala_game.py --port 9000
 ```
 
 ### 3️⃣ Oyuna Katılma
 
-1. Sunucu başladığında terminalde görünen LAN adresini kopyalayın
-2. Aynı ağdaki diğer cihazlardan tarayıcı ile bu adrese gidin
-3. İsminizi yazıp "Odaya Katıl" butonuna tıklayın
-4. Host "Yeni Tur Başlat" dediğinde oyun başlar!
+1. Panelden sunucuyu başlatınca LAN adresi ve bir **QR kod** açılır
+   (sonradan **📱 QR KOD** butonuyla tekrar açabilirsiniz)
+2. Aynı Wi-Fi ağındaki telefonla QR kodu okutun ya da adresi tarayıcıya yazın
+3. İsminizi yazıp odaya katılın
+4. Host oyunu başlattığında oyun başlar!
+
+### 👑 Host ve Lobi
+
+- Odaya **ilk katılan oyuncu host** olur; sol alt köşede kimin host olduğu görünür.
+- Oyunu başlatma, yeni tur / yeni oyun ve (Tombala'da) sayı çekme **yalnızca host'tadır**.
+  Bu butonlar diğer oyunculara gösterilmez, sunucu da yalnızca host'tan kabul eder.
+- Host ayrılırsa sıradaki oyuncu otomatik olarak host olur.
+- Host, köşedeki **"Host'u devret"** listesinden yetkiyi başka bir oyuncuya verebilir.
+
+### 📶 Bağlantı Koparsa
+
+Telefonun ekranı kilitlenirse, tarayıcı arka plana atılırsa ya da sayfa yenilenirse
+oyuncu oyundan düşmez:
+
+- Bağlantısı kopan oyuncu **60 saniye** boyunca yerini korur. Köşedeki kutuda
+  "📶 Bağlantısı koptu: ..." olarak görünür.
+- Sayfa, sunucuya tekrar ulaşınca kendiliğinden yenilenir ve oyuncuyu **aynı kişi olarak**
+  geri sokar: skoru, Tombala kartı, Trust No One rolü, Money Bags'te parayı sakladığı torba korunur.
+- Kopan oyuncu host ise, o dönene kadar host yetkisi sıradaki oyuncuya geçer; dönünce geri alır.
+- 60 saniye içinde dönmeyen oyuncu odadan çıkarılır. Süreyi `KLAN_RECONNECT_GRACE`
+  ortam değişkeniyle (saniye) değiştirebilirsiniz.
+- Oturum sekmeye özeldir: aynı bilgisayarda iki sekme açarak iki ayrı oyuncu olabilirsiniz.
+  Sunucu yeniden başlatılırsa sayfa aynı isimle yeni oyuncu olarak girer.
 
 ## 🎮 Mevcut Oyunlar
 
@@ -189,6 +227,21 @@ Klasik Türk tombala oyunu! Her oyuncu 3 satır, 9 sütunluk bir kart alır. Say
 6. İki satırı tamamladığınızda "2. Çinko!" butonuna tıklayın
 7. Tüm kartı tamamladığınızda "TOMBALA!" butonuna tıklayın
 
+### 💰 Money Bags
+
+İki kişilik saklama-bulma oyunu: biri parayı saklar, diğeri bulmaya çalışır.
+
+**Nasıl Oynanır:**
+1. En az 2 oyuncu gerekli; host oyunu başlatır (odadaki ilk iki oyuncu oynar)
+2. **Saklayan**, 10 torbadan birine tıklayarak parayı saklar
+3. Saklayan, torbaları sürükleyerek karıştırabilir (fareyle ya da telefonda parmakla)
+4. **Tahminci** torbalara tıklayarak parayı arar; yanlış torbalar elenir
+5. Her turdan sonra roller değişir
+
+**Puan Sistemi:**
+- Tahminci parayı bulursa: 10 puan
+- Tek torba kalana kadar bulunamazsa saklayan kazanır: 5 puan
+
 ### Kiss · Kill · Marry (Valorant Edition)
 
 3 karakter arasından birini öpmek, birini öldürmek, biriyle evlenmek için seçim yapın. Diğer oyuncularla aynı seçimleri yaparsanız puan kazanırsınız!
@@ -213,15 +266,37 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from lan.lan_server import create_app, run_server
+import lan.lan_server as lan_module
 
-# Oyun HTML'i
+async def handle_game_message(ws, data):
+    if data.get("type") == "start_game":
+        ...  # oyunu başlat
+
+async def on_player_joined(ws, pid):
+    # Katılan ya da bağlantısı kopup GERİ DÖNEN oyuncu: sayfası yenilenmiş olabilir,
+    # ona özel bilgileri (kart, rol...) bu bağlantıya yeniden gönderin
+    ...
+
+lan_module.handle_game_message = handle_game_message
+lan_module.on_player_joined = on_player_joined
+# Yalnızca host'un gönderebileceği mesajlar (diğerleri sunucuda reddedilir)
+lan_module.HOST_ONLY_MESSAGES = {"start_game"}
+
+# Oyun HTML'i:
+#  - host'a ait butonlara data-host-only, yalnızca misafirlerin göreceği metinlere data-guest-only
+#  - isim kutusuna data-klan-name, katıl butonuna data-klan-join ekleyin: sayfa yenilenince
+#    ortak katman kayıtlı isimle bu butona kendisi basar ve oyuncu aynı kişi olarak geri döner
 INDEX_HTML = """<!doctype html>
-<html>...</html>
+<html><head>...</head><body>
+  <input id="name" data-klan-name> <button data-klan-join onclick="...">Katıl</button>
+  <button data-host-only onclick="...">Oyunu Başlat</button>
+  <p data-guest-only>Oyunu host başlatacak</p>
+</body></html>
 """
 
 def main():
-    app = create_app(INDEX_HTML)
-    run_server(app, port=8080)
+    app = create_app(INDEX_HTML)  # ortak lobi katmanı sayfaya otomatik eklenir
+    run_server(app)               # port: --port N, yoksa 8080
 
 if __name__ == "__main__":
     main()
@@ -231,9 +306,17 @@ if __name__ == "__main__":
 
 **Bağlantı problemi yaşıyorsanız:**
 
-1. Windows Güvenlik Duvarı'nı kontrol edin
-2. Port 8080'in açık olduğundan emin olun
-3. Aynı WiFi ağına bağlı olduğunuzdan emin olun
+1. Aynı Wi-Fi ağına bağlı olduğunuzdan emin olun. Misafir ağları ve bazı modemlerin
+   "AP/istemci yalıtımı" ayarı cihazların birbirini görmesini engeller.
+2. Windows Güvenlik Duvarı'nı kontrol edin: sunucu ilk açıldığında çıkan izin penceresinde
+   **Özel ağlar**a izin verin. Ağınız "Ortak" olarak işaretliyse telefonlar bağlanamaz.
+3. Kullandığınız portun açık olduğundan emin olun (varsayılan 8080; paneldeki **Port**
+   kutusundan ya da `--port` ile değiştirilebilir).
+
+**"Port kullanımda" hatası alıyorsanız:**
+
+Başka bir program (ya da açık kalmış eski bir sunucu) aynı portu kullanıyordur.
+Paneldeki **Port** kutusuna başka bir sayı (ör. 8081) yazıp sunucuyu yeniden başlatın.
 
 **Karakter listesini değiştirmek için:**
 

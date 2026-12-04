@@ -89,7 +89,18 @@ def build_exe():
         "--add-data=games;games",       # games klasörünü dahil et
         "--add-data=lan;lan",           # lan klasörünü dahil et
         "--add-data=README.md;.",       # README'yi dahil et
-        "--clean",                      # Önceki build'leri temizle
+        # Oyunlar main.py'den import edilmediği için PyInstaller onların
+        # bağımlılıklarını göremez; sunucu katmanının ihtiyaçlarını elle ekle
+        "--collect-submodules=aiohttp",
+        "--hidden-import=aiohttp",
+        "--hidden-import=asyncio",
+        "--hidden-import=json",
+        "--hidden-import=random",
+        "--hidden-import=traceback",
+        # Pillow numpy'yi opsiyonel import ediyor; uygulama kullanmıyor,
+        # kuruluysa exe'yi ~2 kat şişirmesin
+        "--exclude-module=numpy",
+        "--clean",                     # Önceki build'leri temizle
         "main.py"
     ]
     
