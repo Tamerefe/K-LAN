@@ -17,6 +17,15 @@ def check_dependencies():
         print("❌ PyInstaller yüklü değil")
         missing.append("pyinstaller")
     
+    # Oyun sunucusu aiohttp kullanır; bu Python'da yoksa exe'ye girmez ve
+    # oyunlar "No module named 'aiohttp'" hatasıyla açılmaz
+    try:
+        import aiohttp
+        print("✅ aiohttp yüklü")
+    except ImportError:
+        print("❌ aiohttp yüklü değil (oyun sunucusu için gerekli)")
+        missing.append("aiohttp")
+
     try:
         from PIL import Image
         print("✅ Pillow yüklü")
@@ -81,8 +90,10 @@ def build_exe():
     icon_available = convert_logo_to_icon()
     
     # PyInstaller komutunu hazırla
+    # PATH'teki "pyinstaller" başka bir Python'a ait olabilir; bağımlılıkları
+    # kontrol ettiğimiz bu Python'un PyInstaller'ını kullan
     cmd = [
-        "pyinstaller",
+        sys.executable, "-m", "PyInstaller",
         "--onefile",                    # Tek dosya halinde
         "--windowed",                   # Konsol penceresi açma (GUI için)
         "--name=K-LAN",                 # Çıktı dosya adı
@@ -106,7 +117,7 @@ def build_exe():
     
     # İkon varsa ekle
     if icon_available and os.path.exists("logo.ico"):
-        cmd.insert(4, "--icon=logo.ico")
+        cmd.insert(cmd.index("--clean"), "--icon=logo.ico")
         print("🎨 Logo ikonu ekleniyor...")
     else:
         print("⚠️ İkon bulunamadı, ikon olmadan devam ediliyor...")

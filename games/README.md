@@ -23,6 +23,13 @@ Bu klasör, LAN üzerinden oynanabilen çok oyunculu oyunları içerir.
 - **Başlatma:** `python games/trustnoone_game.py`
 - **Oyuncu:** 3+ kişi (minimum)
 
+### 🧠 Bilgi Yarışması
+- **Dosya:** `bilgi_yarismasi_game.py`
+- **Açıklama:** Çoktan seçmeli yarışma; doğru ve hızlı cevap daha çok puan alır
+- **Başlatma:** `python games/bilgi_yarismasi_game.py`
+- **Oyuncu:** 1+ kişi
+- **Özelleştirme:** `sorular.txt` dosyasına `Soru | Doğru | Yanlış | Yanlış | Yanlış` biçiminde soru ekleyin
+
 ### 💰 Money Bags
 - **Dosya:** `money_bags_game.py`
 - **Açıklama:** Biri parayı 10 torbadan birine saklar, diğeri bulmaya çalışır; roller her tur değişir

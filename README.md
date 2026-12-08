@@ -1,6 +1,6 @@
 # 🎮 K-LAN - LAN Çok Oyunculu Oyun Platformu
 
-Yerel ağ (LAN) üzerinden arkadaşlarınızla çok oyunculu oyunlar oynayabileceğiniz modüler bir platform. Tombala, Trust No One ve diğer klasik oyunları LAN üzerinden oynayın!
+Yerel ağ (LAN) üzerinden arkadaşlarınızla çok oyunculu oyunlar oynayabileceğiniz modüler bir platform. Tombala, Bilgi Yarışması, Trust No One ve diğer oyunları LAN üzerinden oynayın!
 
 ## 🚀 Hızlı Başlangıç
 
@@ -43,7 +43,9 @@ K-LAN/
 │   ├── kkm_game.py           # Kiss-Kill-Marry oyunu
 │   ├── trustnoone_game.py    # Trust No One (sosyal dedüksiyon)
 │   ├── money_bags_game.py    # Money Bags (para saklama / tahmin)
+│   ├── bilgi_yarismasi_game.py  # Bilgi Yarışması (çoktan seçmeli)
 │   ├── character.txt         # KKM karakter listesi
+│   ├── sorular.txt           # Bilgi Yarışması soruları
 │   └── README.md             # Oyun dökümantasyonu
 └── lan/                       # LAN server altyapısı
     ├── lan_server.py         # WebSocket sunucu
@@ -132,7 +134,9 @@ python3 main.py
 python main.py
 ```
 
-Ana menü açılır ve mevcut oyunları listeler. Oynamak istediğiniz oyunu seçin.
+Ekranlı bir kumanda açılır: yön tuşlarıyla (ya da klavyedeki ok tuşlarıyla) oyunu seçin,
+ortadaki **OK** tuşuyla (ya da Enter) sunucuyu başlatın. Sunucu kapanırsa kumanda ekranı bunu gösterir.
+`aiohttp` kurulu değilse kumanda bunu söyler ve tek tıkla kurmayı önerir.
 
 **Doğrudan Oyun Başlatma:**
 ```powershell
@@ -147,6 +151,9 @@ python games/trustnoone_game.py
 
 # Money Bags
 python games/money_bags_game.py
+
+# Bilgi Yarışması
+python games/bilgi_yarismasi_game.py
 ```
 
 Port vermek için `--port` kullanın (varsayılan 8080):
@@ -158,7 +165,7 @@ python games/tombala_game.py --port 9000
 ### 3️⃣ Oyuna Katılma
 
 1. Panelden sunucuyu başlatınca LAN adresi ve bir **QR kod** açılır
-   (sonradan **📱 QR KOD** butonuyla tekrar açabilirsiniz)
+   (sonradan kumandadaki **QR KOD** tuşuyla tekrar açabilirsiniz; QR için ek paket gerekmez)
 2. Aynı Wi-Fi ağındaki telefonla QR kodu okutun ya da adresi tarayıcıya yazın
 3. İsminizi yazıp odaya katılın
 4. Host oyunu başlattığında oyun başlar!
@@ -226,6 +233,29 @@ Klasik Türk tombala oyunu! Her oyuncu 3 satır, 9 sütunluk bir kart alır. Say
 5. Bir satırı tamamladığınızda "1. Çinko!" butonuna tıklayın
 6. İki satırı tamamladığınızda "2. Çinko!" butonuna tıklayın
 7. Tüm kartı tamamladığınızda "TOMBALA!" butonuna tıklayın
+
+### 🧠 Bilgi Yarışması
+
+Çoktan seçmeli bilgi yarışması: soru herkesin telefonunda aynı anda çıkar.
+
+**Nasıl Oynanır:**
+1. Host lobide soru sayısını (5 / 10 / 15 / 20) seçip yarışmayı başlatır
+2. Her soru için 20 saniye vardır; herkes 4 şıktan birini seçer (cevap değiştirilemez)
+3. Herkes cevaplayınca ya da süre dolunca doğru cevap, kim neyi seçti ve sıralama gösterilir
+4. Host "Sonraki Soru" ile devam eder; son sorudan sonra sonuç tablosu çıkar
+
+**Puan Sistemi:**
+- Doğru cevap: 500 ile 1000 puan arası (ne kadar hızlıysanız o kadar çok)
+- Yanlış ya da boş: 0 puan
+
+**Kendi sorularınızı ekleyin:** `games/sorular.txt` dosyasına her satıra bir soru yazın:
+
+```
+Türkiye'nin başkenti neresidir? | Ankara | İstanbul | İzmir | Bursa
+```
+
+İlk cevap doğru olandır; oyunda şıkların sırası karıştırılır. 2-4 cevap yazılabilir.
+Dosya her yeni yarışmada yeniden okunur, sunucuyu kapatmanıza gerek yoktur.
 
 ### 💰 Money Bags
 
@@ -310,17 +340,22 @@ if __name__ == "__main__":
    "AP/istemci yalıtımı" ayarı cihazların birbirini görmesini engeller.
 2. Windows Güvenlik Duvarı'nı kontrol edin: sunucu ilk açıldığında çıkan izin penceresinde
    **Özel ağlar**a izin verin. Ağınız "Ortak" olarak işaretliyse telefonlar bağlanamaz.
-3. Kullandığınız portun açık olduğundan emin olun (varsayılan 8080; paneldeki **Port**
-   kutusundan ya da `--port` ile değiştirilebilir).
+3. Kullandığınız portun açık olduğundan emin olun (varsayılan 8080; kumandadaki **PORT**
+   tuşundan ya da `--port` ile değiştirilebilir).
 
 **"Port kullanımda" hatası alıyorsanız:**
 
 Başka bir program (ya da açık kalmış eski bir sunucu) aynı portu kullanıyordur.
-Paneldeki **Port** kutusuna başka bir sayı (ör. 8081) yazıp sunucuyu yeniden başlatın.
+Kumandadaki **PORT** tuşuyla başka bir sayı (ör. 8081) girip sunucuyu yeniden başlatın.
 
 **Karakter listesini değiştirmek için:**
 
-`character.txt` dosyasını düzenleyin. Her satıra bir karakter adı yazın.
+`games/character.txt` dosyasını düzenleyin. Her satıra bir karakter adı yazın.
+
+**Bilgi Yarışması sorularını değiştirmek için:**
+
+`games/sorular.txt` dosyasını düzenleyin (biçim yukarıda). Hatalı satırlar sunucu
+konsolunda uyarıyla atlanır.
 
 ## 🤝 Katkıda Bulunma
 

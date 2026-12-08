@@ -76,7 +76,7 @@ async def start_game():
     global game_state
     
     if not all_players_present():
-        await broadcast(build_payload("error", msg="Need 2 players to start"))
+        await broadcast(build_payload("error", msg="Başlamak için en az 2 oyuncu gerekli"))
         return
     
     # Assign roles
@@ -256,7 +256,7 @@ async def on_player_left(pid):
     if game_state["game_status"] == "waiting":
         return
     if all_players_present():
-        await broadcast(build_payload("player_left", msg="A player left - starting a new round"))
+        await broadcast(build_payload("player_left", msg="Bir oyuncu ayrıldı, yeni tur başlıyor"))
         await start_game()
     else:
         game_state["hider_id"] = None
@@ -264,7 +264,7 @@ async def on_player_left(pid):
         game_state["money_bag"] = None
         game_state["removed_bags"] = set()
         game_state["game_status"] = "waiting"
-        await broadcast(build_payload("player_left", msg="A player left - waiting for 2 players"))
+        await broadcast(build_payload("player_left", msg="Bir oyuncu ayrıldı, ikinci oyuncu bekleniyor"))
 
 async def on_player_joined(ws, pid):
     """A hider who reloaded the page needs to know again where the money is"""
@@ -281,411 +281,279 @@ lan_module.HOST_ONLY_MESSAGES = {"start_game"}
 
 # --- HTML Interface ---
 INDEX_HTML = r"""<!doctype html>
-<html lang="en">
+<html lang="tr">
 <head>
   <meta charset="utf-8">
-  <title>Money Bags - LAN Game</title>
+  <title>Money Bags</title>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
   <style>
+    /* Kapalıçarşı: kilim halı, çuval keseler, pirinç ve esnaf defteri */
+    :root {
+      --madder: #8a2c20;
+      --madder-dark: #5e1c14;
+      --indigo: #1f2d4a;
+      --indigo-dark: #141e33;
+      --saffron: #d9a441;
+      --cream: #f1e6cc;
+      --cream-2: #e3d3ae;
+      --ink: #3a2414;
+      --ink-soft: #7a5a3c;
+      --brass: #b8892f;
+      --burlap: #b48a56;
+      --burlap-dark: #7d5a31;
+      --teal: #2f6f68;
+      --serif: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+      --sans: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
     * { box-sizing: border-box; }
-    
     body {
-      font-family: 'Segoe UI', 'Poppins', Roboto, Helvetica, Arial, sans-serif;
+      font-family: var(--sans);
       margin: 0;
-      padding: 0;
-      background: linear-gradient(135deg, #1a1a22 0%, #0f0f14 100%);
-      color: #e0e0e0;
+      color: var(--cream);
       min-height: 100vh;
       overflow: hidden;
+      background-color: var(--indigo-dark);
+      background-image:
+        linear-gradient(45deg, rgba(217,164,65,.06) 25%, transparent 25%, transparent 75%, rgba(217,164,65,.06) 75%),
+        linear-gradient(45deg, rgba(217,164,65,.06) 25%, transparent 25%, transparent 75%, rgba(217,164,65,.06) 75%);
+      background-size: 28px 28px;
+      background-position: 0 0, 14px 14px;
     }
-    
-    .container {
-      width: 100%;
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
+    .container { width: 100%; height: 100vh; display: flex; flex-direction: column; }
+
+    /* Tabela: lacivert pano, altında kilim saçağı */
+    .header { background: var(--indigo); padding: 14px 20px 18px; text-align: center; position: relative; }
+    .header::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: -8px; height: 8px;
+      background:
+        linear-gradient(135deg, var(--madder) 33%, transparent 34%) 0 0 / 16px 8px repeat-x,
+        linear-gradient(225deg, var(--madder) 33%, transparent 34%) 0 0 / 16px 8px repeat-x;
+      z-index: 2;
     }
-    
-    .header {
-      background: linear-gradient(180deg, #1a1a24, #0f0f14);
-      color: #d4af37;
-      padding: 16px 20px;
-      text-align: center;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-      border-bottom: 1px solid #333;
-    }
-    
     .header h1 {
-      margin: 0;
-      font-size: 28px;
-      font-weight: 600;
+      margin: 0; font: 700 28px/1.1 var(--serif); letter-spacing: .08em; color: var(--saffron);
+      display: inline-flex; align-items: center; gap: 14px;
     }
-    
-    .status-line {
-      font-size: 12px;
-      opacity: 0.8;
-      margin-top: 5px;
-      color: #a89f6e;
+    .header h1::before, .header h1::after {
+      content: ""; width: 12px; height: 12px; background: var(--saffron); transform: rotate(45deg);
     }
-    
-    .game-area {
-      flex: 1;
-      display: flex;
-      gap: 12px;
-      padding: 12px;
-      overflow: hidden;
-    }
-    
+    .status-line { font: 14px var(--serif); font-style: italic; margin-top: 6px; color: var(--cream-2); }
+
+    .game-area { flex: 1; display: flex; gap: 14px; padding: 20px 14px 14px; overflow: hidden; min-height: 0; }
+
+    /* Halı: bordürlü kilim, ortası desenli zemin */
     .canvas-section {
-      flex: 1;
-      background: linear-gradient(135deg, #0f0f14 0%, #1a1a22 100%);
-      border-radius: 12px;
-      padding: 12px;
-      overflow: auto;
-      position: relative;
-      border: 1px solid #2a2a3a;
-      box-shadow: 0 2px 12px rgba(0,0,0,0.4);
-    }
-    
-    .canvas-title {
-      color: #d4af37;
-      font-weight: 500;
-      font-size: 12px;
-      margin-bottom: 10px;
-      opacity: 0.85;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-    
-    .bags-container {
-      --bag-w: 85px;
-      --bag-h: 95px;
-      position: relative;
-      width: 100%;
-      height: 100%;
-      min-height: 400px;
-      overflow: hidden;
-      background: linear-gradient(135deg, #0d0d11 0%, #15151d 100%);
-      border-radius: 8px;
-      border: 1px solid #24242d;
-      box-shadow: inset 0 1px 4px rgba(0,0,0,0.5);
-    }
-    
-    .bag {
-      position: absolute;
-      width: var(--bag-w);
-      height: var(--bag-h);
-      background: linear-gradient(135deg, #d4a860 0%, #c99644 50%, #b8860b 100%);
-      border-radius: 16px;
-      cursor: pointer;
-      user-select: none;
-      -webkit-user-select: none;
-      -webkit-touch-callout: none;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 600;
-      color: #2a2410;
-      font-size: 20px;
-      transition: all 0.25s ease;
-      box-shadow:
-        0 8px 20px rgba(0,0,0,0.4),
-        inset 0 2px 4px rgba(255,255,255,0.15),
-        0 0 1px rgba(212,175,55,0.3);
-      border: 1px solid #9d7b2b;
-    }
-    
-    .bag:hover {
-      transform: scale(1.08) translateY(-4px);
-      box-shadow:
-        0 10px 28px rgba(0,0,0,0.5),
-        inset 0 2px 4px rgba(255,255,255,0.2),
-        0 0 8px rgba(212,175,55,0.4);
-    }
-    
-    .bag.removed {
-      opacity: 0.15;
-      cursor: not-allowed;
-      transform: scale(0.8);
-      filter: grayscale(100%) brightness(0.6);
-    }
-    
-    /* only the hider can shuffle: a drag on a bag must not scroll the page */
-    .bags-container.can-drag .bag { cursor: grab; touch-action: none; }
-    .bag.dragging {
-      cursor: grabbing;
-      transition: none;
-      transform: scale(1.12);
-      opacity: 0.85;
-      z-index: 10;
-    }
-    
-    @keyframes bagWin {
-      0% { transform: scale(1) rotate(0deg); }
-      25% { transform: scale(1.15) rotate(-4deg); }
-      50% { transform: scale(1.1) rotate(4deg); }
-      75% { transform: scale(1.18) rotate(-3deg); }
-      100% { transform: scale(1.12) rotate(0deg); }
-    }
-    
-    .bag.correct {
-      animation: bagWin 0.5s ease-out;
-      box-shadow:
-        0 10px 30px rgba(212,175,55,0.5),
-        inset 0 2px 4px rgba(255,255,255,0.25),
-        0 0 15px rgba(212,175,55,0.5);
-    }
-    
-    .sidebar {
-      width: 260px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      overflow-y: auto;
-    }
-    
-    .card {
-      background: linear-gradient(135deg, #1a1a24 0%, #0f0f14 100%);
-      border-radius: 10px;
+      flex: 1; position: relative; display: flex; flex-direction: column; min-height: 0;
       padding: 14px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-      border: 1px solid #2a2a3a;
-      color: #d4af37;
+      background-color: var(--indigo);
+      background-image:
+        linear-gradient(135deg, var(--saffron) 25%, transparent 25%),
+        linear-gradient(225deg, var(--saffron) 25%, transparent 25%),
+        linear-gradient(315deg, var(--saffron) 25%, transparent 25%),
+        linear-gradient(45deg, var(--saffron) 25%, transparent 25%);
+      background-size: 14px 14px;
+      box-shadow: 0 10px 24px rgba(0,0,0,.5);
     }
-    
-    .card h3 {
-      margin: 0 0 10px 0;
-      font-size: 11px;
-      color: #d4af37;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      opacity: 0.8;
+    .canvas-title {
+      position: absolute; top: -11px; left: 50%; transform: translateX(-50%); z-index: 3;
+      background: var(--cream); color: var(--ink); font: 700 12px var(--sans); letter-spacing: .16em;
+      text-transform: uppercase; padding: 4px 12px; white-space: nowrap; border: 1px solid var(--brass);
     }
-    
-    .player-pill {
-      background: linear-gradient(135deg, #1a1a24, #0f0f14);
-      border-radius: 8px;
-      padding: 8px 11px;
-      margin: 4px 0;
-      font-size: 12px;
-      border-left: 3px solid #d4af37;
-      display: flex;
-      justify-content: space-between;
-      color: #e0e0e0;
-      border: 1px solid #2a2a3a;
-    }
-    
-    .player-pill.hider {
-      border-left-color: #e86c6c;
-      background: linear-gradient(135deg, #2a1a18, #0f0a08);
-    }
-    
-    .player-pill.guesser {
-      border-left-color: #6ce8d4;
-      background: linear-gradient(135deg, #1a2a28, #0a0f0d);
-    }
-    
-    .score {
-      font-weight: 600;
-      color: #d4af37;
-    }
-    
-    .btn {
-      padding: 9px 14px;
-      border: none;
-      border-radius: 8px;
-      background: linear-gradient(135deg, #d4a860, #c99644);
-      color: #1a1a1a;
-      font-weight: 600;
-      cursor: pointer;
-      font-size: 12px;
-      transition: all 0.25s ease;
-      text-transform: uppercase;
-      letter-spacing: 0.4px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
-      border: 1px solid #9d7b2b;
-    }
-    
-    .btn:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 6px 16px rgba(0,0,0,0.3);
-    }
-    
-    .btn:active {
-      transform: translateY(0);
-    }
-    
-    .btn-full {
-      width: 100%;
-      margin: 6px 0;
-    }
-    
-    .join-section input {
-      width: 100%;
-      padding: 8px 10px;
-      border: 1px solid #2a2a3a;
-      border-radius: 8px;
-      margin-bottom: 6px;
-      font-size: 12px;
-      background: #0f0f14;
-      color: #d4af37;
-    }
-    
-    .join-section input::placeholder {
-      color: #555;
-    }
-    
-    .status-badge {
-      display: inline-block;
-      padding: 3px 8px;
-      border-radius: 6px;
-      font-size: 10px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.3px;
-    }
-    
-    .status-waiting {
-      background: #3a3a2a;
-      color: #d4a860;
-    }
-    
-    .status-hiding {
-      background: #3a2a3a;
-      color: #e0a0ff;
+    .bags-container {
+      --bag-w: 82px;
+      --bag-h: 92px;
+      position: relative; flex: 1; width: 100%; min-height: 360px; overflow: hidden;
+      border: 6px solid var(--madder-dark);
+      outline: 3px solid var(--cream); outline-offset: -12px;
+      background-color: var(--madder);
+      background-image:
+        radial-gradient(circle at 50% 50%, rgba(241,230,204,.18) 0 3px, transparent 4px),
+        linear-gradient(45deg, rgba(0,0,0,.10) 25%, transparent 25%, transparent 75%, rgba(0,0,0,.10) 75%),
+        linear-gradient(45deg, rgba(0,0,0,.10) 25%, transparent 25%, transparent 75%, rgba(0,0,0,.10) 75%);
+      background-size: 44px 44px, 44px 44px, 44px 44px;
+      background-position: 0 0, 0 0, 22px 22px;
     }
 
+    /* Çuval kese */
+    .bag {
+      position: absolute; width: var(--bag-w); height: var(--bag-h);
+      cursor: default; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+      display: flex; align-items: center; justify-content: center; padding-top: calc(var(--bag-h) * 0.18);
+      font: 700 24px var(--serif); color: var(--ink);
+      border-radius: 34% 34% 24% 24% / 26% 26% 22% 22%;
+      background-color: var(--burlap);
+      background-image:
+        repeating-linear-gradient(0deg, rgba(60,35,10,.16) 0 1px, transparent 1px 4px),
+        repeating-linear-gradient(90deg, rgba(60,35,10,.14) 0 1px, transparent 1px 4px),
+        radial-gradient(ellipse at 40% 35%, rgba(255,240,200,.28), transparent 60%);
+      box-shadow: inset 0 -8px 12px rgba(60,35,10,.35), 0 8px 10px rgba(0,0,0,.35);
+      transition: transform .2s ease, opacity .25s ease, filter .25s ease;
+    }
+    /* büzülmüş ağız ve ip */
+    .bag::before {
+      content: ""; position: absolute; top: -9px; left: 30%; width: 40%; height: 18px;
+      background: var(--burlap-dark); border-radius: 50% 50% 20% 20% / 70% 70% 30% 30%;
+      box-shadow: inset 0 3px 4px rgba(255,230,180,.25);
+    }
+    .bag::after {
+      content: ""; position: absolute; top: 7px; left: 26%; width: 48%; height: 5px;
+      background: #5c3a18; border-radius: 3px; box-shadow: 0 1px 0 rgba(255,230,180,.25);
+    }
+    .bags-container.can-pick .bag:not(.removed) { cursor: pointer; }
+    .bags-container.can-pick .bag:not(.removed):hover { transform: translateY(-4px) rotate(-2deg); }
+    .bag.removed { opacity: .3; transform: scale(.82) translateY(8px); filter: saturate(.2) brightness(.7); cursor: not-allowed; }
+
+    /* yalnızca saklayan karıştırabilir: keseyi sürüklemek sayfayı kaydırmasın */
+    .bags-container.can-drag .bag { cursor: grab; touch-action: none; }
+    .bag.dragging { cursor: grabbing; transition: none; transform: scale(1.1) rotate(4deg); z-index: 10; box-shadow: inset 0 -8px 12px rgba(60,35,10,.35), 0 18px 22px rgba(0,0,0,.45); }
+
+    /* paranın olduğu kese (yalnızca saklayan görür): çuvalın üstüne altın damga */
     .bag.money-here {
-      outline: 3px solid #FFD700;
-      outline-offset: 3px;
+      color: var(--ink);
+      background-image:
+        radial-gradient(circle at 50% 60%, #f2cd6a 0 30%, #b8892f 31% 35%, transparent 36%),
+        repeating-linear-gradient(0deg, rgba(60,35,10,.16) 0 1px, transparent 1px 4px),
+        repeating-linear-gradient(90deg, rgba(60,35,10,.14) 0 1px, transparent 1px 4px);
+      outline: 2px dashed var(--saffron); outline-offset: 5px;
     }
 
-    .status-playing {
-      background: #2a3a38;
-      color: #6ce8d4;
+    @keyframes bagWin {
+      0% { transform: scale(1) rotate(0); }
+      30% { transform: scale(1.18) rotate(-6deg); }
+      60% { transform: scale(1.12) rotate(5deg); }
+      100% { transform: scale(1.12) rotate(0); }
     }
-    
-    .status-finished {
-      background: #3a2a2a;
-      color: #e86c6c;
+    .bag.correct { animation: bagWin .55s ease-out; filter: drop-shadow(0 0 10px rgba(242,205,106,.9)); }
+
+    /* Esnaf defteri */
+    .sidebar { width: 270px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+    .card {
+      background: var(--cream); color: var(--ink); padding: 14px 14px 12px; position: relative;
+      border-top: 5px solid var(--madder);
+      box-shadow: 0 6px 14px rgba(0,0,0,.35);
     }
-    
-    .result-message {
-      background: linear-gradient(135deg, #1a1a24, #0f0f14);
-      border-radius: 8px;
-      padding: 10px;
-      text-align: center;
-      font-weight: 600;
-      font-size: 12px;
-      margin-top: 8px;
-      min-height: 30px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #d4af37;
-      border: 1px solid #2a2a3a;
+    .card::before {
+      content: ""; position: absolute; left: 0; right: 0; top: 0; height: 5px;
+      background: linear-gradient(135deg, var(--saffron) 33%, transparent 34%) 0 0 / 10px 5px repeat-x;
     }
-    
-    .result-correct {
-      background: linear-gradient(135deg, #2a3a2a, #0a1a0a);
-      color: #90ee90;
-      border: 1px solid #6cc86c;
+    .card h3 { margin: 2px 0 10px; font: 700 15px var(--serif); color: var(--madder-dark); letter-spacing: .04em; }
+
+    .player-pill {
+      display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+      padding: 7px 0; border-bottom: 1px dotted var(--ink-soft); font-size: 14px;
     }
-    
-    .result-wrong {
-      background: linear-gradient(135deg, #3a2a2a, #1a0a0a);
-      color: #e86c6c;
-      border: 1px solid #c86c6c;
+    .player-pill:last-child { border-bottom: 0; }
+    .player-pill .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .player-pill .role { font: 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; padding: 1px 6px; margin-left: 6px; border: 1px solid currentColor; }
+    .player-pill.hider .role { color: var(--madder); }
+    .player-pill.guesser .role { color: var(--teal); }
+    .player-pill.me .who { text-decoration: underline; text-decoration-color: var(--saffron); text-decoration-thickness: 3px; text-underline-offset: 3px; }
+    .score { font: 700 15px var(--serif); color: var(--ink); white-space: nowrap; }
+    .score small { font-weight: 400; color: var(--ink-soft); }
+
+    /* pirinç düğme */
+    .btn {
+      padding: 10px 16px; border: 0; border-radius: 3px; cursor: pointer;
+      font: 700 14px var(--sans); letter-spacing: .06em; color: var(--ink);
+      background: var(--saffron); border-bottom: 4px solid var(--brass);
+      box-shadow: 0 2px 0 rgba(0,0,0,.25);
     }
-    
-    .join-section {
-      display: flex;
-      gap: 6px;
-    }
-    
+    .btn:active { transform: translateY(2px); border-bottom-width: 2px; }
+    .btn:disabled { cursor: default; background: var(--cream-2); border-bottom-color: #c8b68c; color: var(--ink-soft); }
+    .btn-full { width: 100%; margin-top: 10px; padding: 12px; font-size: 15px; background: var(--madder); color: var(--cream); border-bottom-color: var(--madder-dark); }
+
+    .join-section { display: flex; gap: 8px; }
     .join-section input {
-      flex: 1;
-      margin: 0;
+      flex: 1; min-width: 0; padding: 8px 4px; font: 16px var(--serif); color: var(--ink);
+      background: transparent; border: 0; border-bottom: 2px solid var(--ink); outline: none;
     }
-    
-    .url-info {
-      font-size: 10px;
-      color: #a89f6e;
-      margin-top: 6px;
-      word-break: break-all;
-      line-height: 1.4;
+    .join-section input:focus { border-bottom-color: var(--madder); }
+    .join-section input:disabled { border-bottom-style: dotted; color: var(--ink-soft); }
+    .url-info { font-size: 12px; color: var(--ink-soft); margin-top: 8px; word-break: break-all; line-height: 1.4; }
+
+    .round-lines { font-size: 14px; line-height: 1.9; }
+    .round-lines b { font-family: var(--serif); }
+    .status-badge { display: inline-block; padding: 1px 8px; font: 700 11px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--cream); background: var(--ink-soft); }
+    .status-hiding { background: var(--indigo); }
+    .status-playing { background: var(--teal); }
+    .status-round_finished { background: var(--madder); }
+
+    /* sonuç: deftere düşülen not */
+    .result-message {
+      font: 600 16px/1.35 var(--serif); text-align: center; padding: 12px 8px;
+      border: 2px solid currentColor; transform: rotate(-1.5deg); color: var(--ink);
     }
-    
-    @media (max-width: 600px) {
-      .bags-container { --bag-w: 56px; --bag-h: 64px; }
-      .bag { font-size: 17px; border-radius: 12px; }
-    }
+    .result-correct { color: var(--teal); }
+    .result-wrong { color: var(--madder); }
+    .result-info { color: var(--ink); border-style: dashed; }
+
+    /* Ortak lobi katmanı */
+    #klan-lobby { background: var(--cream); color: var(--ink); border: 0; border-top: 5px solid var(--madder); border-radius: 0; box-shadow: 0 6px 14px rgba(0,0,0,.4); }
+    #klan-lobby small { color: var(--ink-soft); }
+    #klan-lobby select { background: #fff; color: var(--ink); border: 1px solid var(--ink-soft); border-radius: 0; }
+    #klan-lobby .klan-icon, #klan-toast .klan-icon { display: none; }
+    #klan-toast { border-radius: 0; background: var(--indigo); color: var(--saffron); font: 600 14px var(--serif); border-bottom: 3px solid var(--saffron); }
+    #klan-toast.klan-ok { background: var(--teal); color: var(--cream); }
+    #klan-toast.klan-wait { background: var(--madder); color: var(--cream); }
 
     @media (max-width: 1024px) {
-      .game-area {
-        flex-direction: column;
-      }
-      
-      .sidebar {
-        width: 100%;
-        flex-direction: row;
-        flex-wrap: wrap;
-        max-height: 140px;
-      }
-      
-      .card {
-        flex: 1;
-        min-width: 180px;
-      }
+      body { overflow: auto; }
+      .container { height: auto; min-height: 100vh; }
+      .game-area { flex-direction: column; overflow: visible; padding-bottom: 90px; }
+      .bags-container { height: 62vh; flex: none; }
+      .sidebar { width: 100%; overflow: visible; }
+    }
+    @media (max-width: 600px) {
+      .bags-container { --bag-w: 54px; --bag-h: 62px; min-height: 340px; outline-offset: -9px; border-width: 4px; }
+      .bag { font-size: 17px; }
+      .bag::before { top: -7px; height: 13px; }
+      .bag::after { top: 5px; height: 4px; }
+      .header h1 { font-size: 24px; }
+      .canvas-section { padding: 10px; }
+      .canvas-title { font-size: 10px; letter-spacing: .1em; }
     }
   </style>
 </head>
 <body>
   <div class="container">
     <div class="header">
-      <h1>💰 Money Bags</h1>
-      <div class="status-line">
-        <span id="statusText">Waiting to connect...</span>
-      </div>
+      <h1>Money Bags</h1>
+      <div class="status-line"><span id="statusText">Bağlanılıyor...</span></div>
     </div>
-    
+
     <div class="game-area">
       <div class="canvas-section">
-        <div class="canvas-title">Game Board - Drag bags to shuffle!</div>
+        <div class="canvas-title" id="boardTitle">Kapalıçarşı &middot; keseyi bul</div>
         <div class="bags-container" id="bagsContainer"></div>
       </div>
-      
+
       <div class="sidebar">
         <div class="card">
-          <h3>Join Game</h3>
+          <h3>Dükkâna gir</h3>
           <div class="join-section">
-            <input id="playerName" data-klan-name type="text" placeholder="Your name" value="Player" />
-            <button class="btn" id="joinBtn" data-klan-join>Join</button>
+            <input id="playerName" data-klan-name type="text" placeholder="Adın" maxlength="24" autocomplete="off" />
+            <button class="btn" id="joinBtn" data-klan-join>Gir</button>
           </div>
           <div class="url-info" id="urlInfo"></div>
         </div>
-        
+
         <div class="card">
-          <h3>Players</h3>
+          <h3>Esnaf defteri</h3>
           <div id="playersList"></div>
-          <button class="btn btn-full" id="startBtn" data-host-only style="display:none; margin-top: 8px;">Start Game</button>
+          <button class="btn btn-full" id="startBtn" data-host-only style="display:none;">Pazarı aç</button>
         </div>
-        
+
         <div class="card">
-          <h3>Round Info</h3>
-          <div style="font-size: 13px; line-height: 1.6; color: #FFD700;">
-            Round: <strong id="roundNum">0</strong><br>
-            Status: <span id="statusBadge" class="status-badge status-waiting">Waiting</span><br>
-            <span id="guesserInfo" style="display: none; margin-top: 8px; display: block; font-size: 12px; color: #FFB800;">
-              Wrong guesses: <strong id="wrongCount">0</strong>
-            </span>
+          <h3>Tur</h3>
+          <div class="round-lines">
+            Tur: <b id="roundNum">0</b><br>
+            Durum: <span id="statusBadge" class="status-badge status-waiting">Bekleniyor</span><br>
+            <span id="guesserInfo" style="display:none;">Yanlış tahmin: <b id="wrongCount">0</b></span>
           </div>
         </div>
-        
-        <div class="card">
-          <div id="resultMessage" class="result-message" style="display:none;"></div>
+
+        <div class="card" id="resultCard" style="display:none;">
+          <div id="resultMessage" class="result-message"></div>
         </div>
       </div>
     </div>
@@ -694,83 +562,48 @@ INDEX_HTML = r"""<!doctype html>
   <script>
     let ws, pid = null, isJoined = false;
     let gameState = {
-      round: 0,
-      hider_id: null,
-      guesser_id: null,
-      removed_bags: [],
-      bag_positions: {},
-      game_status: "waiting",
-      players: [],
-      last_guess_result: null,
-      wrong_count: 0
+      round: 0, hider_id: null, guesser_id: null, removed_bags: [], bag_positions: {},
+      game_status: "waiting", players: [], last_guess_result: null, wrong_count: 0
     };
-    
-    let drag = null;          // bag being shuffled by the hider: {bag, id, startX, startY, offX, offY, moved, lastSent}
+
+    let drag = null;          // hider's bag being shuffled: {bag, id, startX, startY, offX, offY, moved, lastSent}
     let dragEndedAt = 0;      // a drag ends with a click event; it must not count as hide/guess
     let renderPending = false; // state arrived mid-drag: redraw once the bag is dropped
     let myHiddenBag = null;   // only known to the hider
-    const DRAG_THRESHOLD = 6;  // px: less than this is a tap (hide / guess), more is a shuffle
-    
+    const DRAG_THRESHOLD = 6;  // px: less is a tap (hide / guess), more is a shuffle
+    const STATUS_TR = { waiting: "Bekleniyor", hiding: "Saklanıyor", playing: "Aranıyor", round_finished: "Tur bitti" };
+
     function $(id) { return document.getElementById(id); }
-    
-    function getHostURL() {
-      const protocol = window.location.protocol;
-      const host = window.location.hostname;
-      const port = window.location.port;
-      return `${protocol}//${host}${port ? ':' + port : ''}`;
-    }
-    
-    function showURL() {
-      $("urlInfo").textContent = "Share this URL on LAN: " + getHostURL();
-    }
-    
+    function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+
+    function showURL() { $("urlInfo").textContent = "Aynı ağdakiler şu adresten girer: " + location.protocol + "//" + location.host; }
+
     function connectWebSocket() {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = protocol + '//' + window.location.host + '/ws';
-      ws = new WebSocket(url);
-      
-      ws.onopen = () => {
-        console.log('Connected to server');
-        updateStatus("Connected");
-      };
-      
+      ws = new WebSocket(protocol + '//' + window.location.host + '/ws');
+      ws.onopen = () => { updateStatus("Bağlandın. Adını yazıp dükkâna gir."); };
       ws.onmessage = (event) => {
-        try {
-          const msg = JSON.parse(event.data);
-          handleMessage(msg);
-        } catch (e) {
-          console.error('Failed to parse message:', e);
-        }
+        try { handleMessage(JSON.parse(event.data)); }
+        catch (e) { console.error('Failed to parse message:', e); }
       };
-      
-      ws.onerror = (err) => {
-        console.error('WebSocket error:', err);
-        updateStatus("Connection error");
-      };
-      
-      ws.onclose = () => {
-        console.log('WebSocket closed');
-        updateStatus("Disconnected");
-        // the shared lobby layer reloads the page and rejoins as the same player
-      };
+      ws.onerror = () => { updateStatus("Bağlantı hatası"); };
+      ws.onclose = () => { updateStatus("Bağlantı koptu"); };
+      // the shared lobby layer reloads the page and rejoins as the same player
     }
-    
+
     function handleMessage(msg) {
       const type = msg.type;
-      
-      if (type === "hello") {
-        showURL();
-      }
-      
-      else if (type === "joined") {
-        pid = msg.pid;
-        isJoined = true;
-        $("joinBtn").textContent = "Joined ✓";
+
+      if (type === "joined") {
+        pid = msg.pid; isJoined = true;
+        $("joinBtn").textContent = "İçeride";
         $("joinBtn").disabled = true;
+        $("playerName").value = msg.name || $("playerName").value;
         $("playerName").disabled = true;
-        updateStatus("Joined!");
+        updateStatus("Hoş geldin, " + msg.name + ".");
+        renderPlayers(); renderBags(); updateRoundInfo();
       }
-      
+
       else if (type === "state") {
         gameState.players = msg.players || [];
         gameState.round = msg.round || 0;
@@ -781,136 +614,117 @@ INDEX_HTML = r"""<!doctype html>
         gameState.game_status = msg.game_status || "waiting";
         gameState.last_guess_result = msg.last_guess_result;
         gameState.wrong_count = msg.wrong_count || 0;
-        
-        renderPlayers();
-        renderBags();
-        updateStatusBadge();
-        updateRoundInfo();
-        
-        if (gameState.players.length >= 2 && !isJoined) {
-          // Auto-show start button for first player
-        }
+        renderPlayers(); renderBags(); updateStatusBadge(); updateRoundInfo();
       }
-      
+
       else if (type === "round_start") {
         myHiddenBag = null;
-        $("resultMessage").style.display = "none";
-        updateStatus("Round started! " + msg.hider_name + " is hiding the money...");
+        $("resultCard").style.display = "none";
+        updateStatus("Tur başladı: " + msg.hider_name + " parayı saklıyor...");
       }
 
       else if (type === "you_hid") {
         myHiddenBag = msg.bag;
         renderBags();
-        updateStatus("Money hidden in bag " + (msg.bag + 1) + ". Now shuffle!");
+        updateStatus("Para " + (msg.bag + 1) + " numaralı kesede. Şimdi keseleri karıştır!");
       }
 
       else if (type === "money_hidden") {
-        if (pid !== gameState.hider_id) {   // the hider keeps the "hidden in bag N" message
-          updateStatus("Money is hidden! " + msg.guesser_name + ", find it!");
-        }
+        if (pid !== gameState.hider_id) updateStatus("Para saklandı! " + msg.guesser_name + ", bul bakalım.");
       }
 
       else if (type === "player_left") {
         myHiddenBag = null;
-        showResult(msg.msg, "wrong");
+        showResult(msg.msg, "info");
       }
-      
+
+      else if (type === "error") {
+        showResult(msg.msg || msg.message || "Bir sorun oldu", "info");
+      }
+
       else if (type === "guess_result") {
         if (msg.result === "correct") {
-          showResult("✓ Correct! +" + msg.score + " points", "correct");
-          // Animate the correct bag
-          const correctBag = document.querySelector(`.bag[data-index="${msg.bag}"]`);
-          if (correctBag) {
-            correctBag.classList.add("correct");
-            setTimeout(() => correctBag.classList.remove("correct"), 600);
-          }
+          showResult(msg.guesser_name + " buldu! +" + msg.score + " puan", "correct");
+          const correctBag = document.querySelector('.bag[data-index="' + msg.bag + '"]');
+          if (correctBag) { correctBag.classList.add("correct"); setTimeout(() => correctBag.classList.remove("correct"), 900); }
         } else if (msg.result === "wrong") {
-          showResult("✗ Wrong guess! " + msg.remaining + " bags left", "wrong");
+          showResult("Boş kese! " + msg.remaining + " kese kaldı", "wrong");
         } else if (msg.result === "lose") {
-          showResult("Game Over! Money was in bag " + (msg.correct_bag + 1), "wrong");
+          showResult("Bulamadı. Para " + (msg.correct_bag + 1) + " numaralı keseydi. " + msg.hider_name + " +" + msg.score + " puan", "wrong");
         }
       }
-      
+
       else if (type === "roles_swapped") {
         myHiddenBag = null;
-        showResult("Roles swapped! New round starting...", "wrong");
+        showResult("Roller değişti: şimdi " + msg.hider_name + " saklıyor", "info");
       }
-      
+
       else if (type === "bag_moved") {
         const bag = String(msg.bag);
         if (gameState.bag_positions[bag]) {
           gameState.bag_positions[bag] = { x: msg.x, y: msg.y };
           // move just that bag (a full re-render would drop the bag the hider is dragging)
-          const el = document.querySelector(`.bag[data-index="${bag}"]`);
-          if (el && !(drag && drag.bag === el)) placeBag(el, gameState.bag_positions[bag]);
+          const node = document.querySelector('.bag[data-index="' + bag + '"]');
+          if (node && !(drag && drag.bag === node)) placeBag(node, gameState.bag_positions[bag]);
         }
       }
     }
-    
+
     function renderPlayers() {
       const list = $("playersList");
-      list.innerHTML = "";
-      
+      list.textContent = "";
       for (const p of gameState.players) {
-        const div = document.createElement("div");
-        div.className = "player-pill";
-        
-        if (p.id === gameState.hider_id) div.classList.add("hider");
-        if (p.id === gameState.guesser_id) div.classList.add("guesser");
-        
-        const role = p.id === gameState.hider_id ? "(H)" : 
-                    p.id === gameState.guesser_id ? "(G)" : "";
-        
-        div.innerHTML = `
-          <span>${p.name} ${role}</span>
-          <span class="score">${p.score} pts</span>
-        `;
-        list.appendChild(div);
+        const row = el("div", "player-pill");
+        let role = "";
+        if (p.id === gameState.hider_id) { row.classList.add("hider"); role = "saklayan"; }
+        if (p.id === gameState.guesser_id) { row.classList.add("guesser"); role = "arayan"; }
+        if (p.id === pid) row.classList.add("me");
+        const who = el("span", "who", p.name);
+        if (role) who.appendChild(el("span", "role", role));
+        row.appendChild(who);
+        const sc = el("span", "score", String(p.score));
+        sc.appendChild(el("small", "", " akçe"));
+        row.appendChild(sc);
+        list.appendChild(row);
       }
-      
-      // Show start button only if not started and we have 2+ players
       const canStart = gameState.game_status === "waiting" && gameState.players.length >= 2 && isJoined;
       $("startBtn").style.display = canStart ? "block" : "none";
     }
-    
+
     function renderBags() {
       if (drag) { renderPending = true; return; }   // don't pull the bag out from under the finger
       const container = $("bagsContainer");
-      container.innerHTML = "";
-      
+      container.textContent = "";
       for (let i = 0; i < 10; i++) {
-        const pos = gameState.bag_positions[String(i)] || { x: 10 + (i % 5) * 180, y: 10 + Math.floor(i / 5) * 180 };
-        const bag = document.createElement("div");
-        bag.className = "bag";
+        const pos = gameState.bag_positions[String(i)] || { x: (i % 5) / 4, y: 0.1 + Math.floor(i / 5) * 0.8 };
+        const bag = el("div", "bag", String(i + 1));
         if (gameState.removed_bags.includes(i)) bag.classList.add("removed");
         if (i === myHiddenBag && pid === gameState.hider_id) bag.classList.add("money-here");
-        
-        bag.textContent = i + 1;
         placeBag(bag, pos);
         bag.dataset.index = i;
-        
-        // Pointer events: mouse, touch and pen
         bag.addEventListener("pointerdown", onBagDragStart);
         bag.addEventListener("pointermove", onBagDragMove);
         bag.addEventListener("pointerup", onBagDragEnd);
         bag.addEventListener("pointercancel", onBagDragEnd);
-        
         container.appendChild(bag);
       }
       container.classList.toggle("can-drag", canShuffle());
+      const picking = (pid === gameState.hider_id && gameState.game_status === "hiding") ||
+                      (pid === gameState.guesser_id && gameState.game_status === "playing");
+      container.classList.toggle("can-pick", isJoined && picking);
     }
 
     // Positions are fractions of the free board area, so every screen shows the whole board
     function placeBag(bag, pos) {
-      bag.style.left = `calc((100% - var(--bag-w)) * ${pos.x})`;
-      bag.style.top = `calc((100% - var(--bag-h)) * ${pos.y})`;
+      bag.style.left = 'calc((100% - var(--bag-w)) * ' + pos.x + ')';
+      bag.style.top = 'calc((100% - var(--bag-h)) * ' + pos.y + ')';
     }
 
     function canShuffle() {
       return isJoined && pid === gameState.hider_id &&
         (gameState.game_status === "hiding" || gameState.game_status === "playing");
     }
-    
+
     function onBagDragStart(e) {
       const bag = e.currentTarget;
       if (!canShuffle() || bag.classList.contains("removed")) return;
@@ -920,27 +734,24 @@ INDEX_HTML = r"""<!doctype html>
                offX: e.clientX - rect.left, offY: e.clientY - rect.top, moved: false, lastSent: 0 };
       try { bag.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ }
     }
-    
+
     function dragFraction(e) {
-      const container = $("bagsContainer").getBoundingClientRect();
-      const freeW = container.width - drag.bag.offsetWidth;
-      const freeH = container.height - drag.bag.offsetHeight;
+      const box = $("bagsContainer").getBoundingClientRect();
+      const freeW = box.width - drag.bag.offsetWidth;
+      const freeH = box.height - drag.bag.offsetHeight;
       const clamp = (v) => Math.max(0, Math.min(1, v));
       return {
-        x: freeW > 0 ? clamp((e.clientX - container.left - drag.offX) / freeW) : 0,
-        y: freeH > 0 ? clamp((e.clientY - container.top - drag.offY) / freeH) : 0,
+        x: freeW > 0 ? clamp((e.clientX - box.left - drag.offX) / freeW) : 0,
+        y: freeH > 0 ? clamp((e.clientY - box.top - drag.offY) / freeH) : 0,
       };
     }
 
     function sendBagMove(pos) {
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({
-          type: "bag_move",
-          data: { bag: parseInt(drag.bag.dataset.index), x: pos.x, y: pos.y }
-        }));
+        ws.send(JSON.stringify({ type: "bag_move", data: { bag: parseInt(drag.bag.dataset.index), x: pos.x, y: pos.y } }));
       }
     }
-    
+
     function onBagDragMove(e) {
       if (!drag || e.pointerId !== drag.id) return;
       if (!drag.moved) {
@@ -955,7 +766,7 @@ INDEX_HTML = r"""<!doctype html>
       const now = Date.now();
       if (now - drag.lastSent > 60) { drag.lastSent = now; sendBagMove(pos); }
     }
-    
+
     function onBagDragEnd(e) {
       if (!drag || e.pointerId !== drag.id) return;
       const d = drag;
@@ -970,83 +781,75 @@ INDEX_HTML = r"""<!doctype html>
       drag = null;
       if (renderPending) { renderPending = false; renderBags(); }
     }
-    
+
     function onBagClick(e) {
       if (Date.now() - dragEndedAt < 400) return;
-      if (e.target.classList.contains("bag") && !e.target.classList.contains("removed")) {
-        const bagIndex = parseInt(e.target.dataset.index);
-        
-        // Hider picks the bag for the money
-        if (pid === gameState.hider_id && gameState.game_status === "hiding") {
-          if (ws && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: "hide", data: { bag: bagIndex } }));
-          }
-          return;
-        }
-
-        // Only guesser can guess
-        if (pid === gameState.guesser_id && gameState.game_status === "playing") {
-          if (ws && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({
-              type: "guess",
-              data: { bag: bagIndex }
-            }));
-          }
-        }
+      const target = e.target.closest ? e.target.closest(".bag") : e.target;
+      if (!target || !target.classList.contains("bag") || target.classList.contains("removed")) return;
+      const bagIndex = parseInt(target.dataset.index);
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      // the hider picks the bag for the money
+      if (pid === gameState.hider_id && gameState.game_status === "hiding") {
+        ws.send(JSON.stringify({ type: "hide", data: { bag: bagIndex } }));
+        return;
+      }
+      // only the guesser can guess
+      if (pid === gameState.guesser_id && gameState.game_status === "playing") {
+        ws.send(JSON.stringify({ type: "guess", data: { bag: bagIndex } }));
       }
     }
-    
-    function showResult(msg, type) {
+
+    function showResult(text, kind) {
       const div = $("resultMessage");
-      div.textContent = msg;
-      div.style.display = "flex";
-      div.className = "result-message result-" + type;
+      div.textContent = text;
+      div.className = "result-message result-" + kind;
+      $("resultCard").style.display = "block";
     }
-    
+
     function updateStatusBadge() {
       const badge = $("statusBadge");
       badge.className = "status-badge status-" + gameState.game_status;
-      badge.textContent = gameState.game_status;
+      badge.textContent = STATUS_TR[gameState.game_status] || gameState.game_status;
     }
-    
+
     function updateRoundInfo() {
       $("roundNum").textContent = gameState.round;
       $("wrongCount").textContent = gameState.wrong_count;
-      
-      if (pid === gameState.guesser_id && gameState.game_status === "playing") {
-        $("guesserInfo").style.display = "block";
-      } else {
-        $("guesserInfo").style.display = "none";
-      }
+      const st = gameState.game_status;
+      $("guesserInfo").style.display = (st === "playing" || st === "round_finished") ? "inline" : "none";
 
-      if (gameState.game_status === "hiding") {
-        updateStatus(pid === gameState.hider_id
-          ? "You are the hider: click a bag to hide the money"
-          : "Waiting for the hider to hide the money...");
+      const title = $("boardTitle");
+      if (st === "hiding" && pid === gameState.hider_id) {
+        title.textContent = "Bir keseye dokun: para oraya";
+        updateStatus("Saklayan sensin: parayı koyacağın keseye dokun.");
+      } else if (st === "hiding") {
+        title.textContent = "Para saklanıyor";
+        updateStatus("Saklayanın parayı koymasını bekle...");
+      } else if (st === "playing" && pid === gameState.hider_id) {
+        title.textContent = "Keseleri sürükleyip karıştır";
+      } else if (st === "playing" && pid === gameState.guesser_id) {
+        title.textContent = "Paranın olduğu keseye dokun";
+      } else if (st === "playing") {
+        title.textContent = "Arayan seçiyor";
+      } else if (st === "waiting") {
+        title.textContent = "Kapalıçarşı · keseyi bul";
+        if (isJoined) updateStatus(gameState.players.length >= 2 ? "Herkes hazır, ev sahibi pazarı açabilir." : "İkinci oyuncu bekleniyor...");
       }
     }
-    
-    function updateStatus(text) {
-      $("statusText").textContent = text;
-    }
-    
-    // Event listeners
+
+    function updateStatus(text) { $("statusText").textContent = text; }
+
     $("joinBtn").addEventListener("click", () => {
-      const name = ($("playerName").value || "Player").trim();
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "join", name: name }));
-      }
+      const name = ($("playerName").value || "Misafir").trim();
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "join", name: name }));
     });
-    
     $("startBtn").addEventListener("click", () => {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "start_game" }));
-      }
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "start_game" }));
     });
-    
     $("bagsContainer").addEventListener("click", onBagClick);
-    
-    // Initialize
+
+    showURL();
+    renderBags();
     connectWebSocket();
   </script>
 </body>

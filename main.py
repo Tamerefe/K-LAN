@@ -1,252 +1,232 @@
 #!/usr/bin/env python3
 # main.py
-# LAN Oyun Kumanda Paneli
+# LAN Oyun Kumandası: ekranlı bir kumanda gibi çizilmiş kontrol paneli
 
 import os
 import sys
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, simpledialog
 import subprocess
 import socket
 import webbrowser
+import importlib.util
+import re
 
-try:  # QR kod için (pip install qrcode Pillow); yoksa panel QR'sız çalışır
-    import qrcode
-    from PIL import Image, ImageTk
-except ImportError:
-    qrcode = None
+from lan.qr import matrix as qr_matrix   # bağımlılıksız QR üretici
+
+# --- Kumanda renkleri ---
+BODY = "#2b2d31"        # kumanda gövdesi
+BODY_EDGE = "#3a3d42"
+BODY_SHADE = "#222428"
+SCREEN_BEZEL = "#0d0e10"
+SCREEN = "#101814"      # ekran camı
+SCREEN_TEXT = "#d6efe2"
+SCREEN_DIM = "#6f8a7c"
+SCREEN_ON = "#5fd38d"
+SCREEN_OFF = "#e0715f"
+KEY = "#3b3e44"
+KEY_PRESSED = "#2f3136"
+KEY_EDGE = "#4a4e55"
+KEY_TEXT = "#e9e9e4"
+KEY_DIM = "#7b7f86"
+RING = "#34373c"
+POWER = "#c4452f"
+POWER_ON = "#3f9e62"
+ACCENT = "#e5a23a"
+
+W, H = 360, 690
+LABEL_FONT = ("Segoe UI Semibold", -12)
+KEY_FONT = ("Segoe UI Semibold", -13)
+SCREEN_FONT = ("Consolas", -13)
+
+
+def rounded_rect(canvas, x1, y1, x2, y2, r, **kw):
+    """Köşeleri yuvarlatılmış dikdörtgen (smooth poligon)"""
+    pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
+           x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+    return canvas.create_polygon(pts, smooth=True, **kw)
+
+
+class Key:
+    """Kumanda tuşu: tuval üstünde çizilmiş, basınca çöken, devre dışı kalabilen"""
+
+    def __init__(self, ui, x, y, w, h, label, command, shape="rect", fill=KEY, text_fill=KEY_TEXT, font=KEY_FONT):
+        self.ui, self.c, self.command = ui, ui.canvas, command
+        self.fill, self.text_fill = fill, text_fill
+        self.enabled = True
+        tag = f"key{id(self)}"
+        self.tag = tag
+        if shape == "circle":
+            r = w // 2
+            self.shadow = self.c.create_oval(x - r, y - r + 3, x + r, y + r + 3, fill=BODY_SHADE, outline="", tags=tag)
+            self.face = self.c.create_oval(x - r, y - r, x + r, y + r, fill=fill, outline=KEY_EDGE, width=1, tags=tag)
+        else:
+            self.shadow = rounded_rect(self.c, x - w / 2, y - h / 2 + 3, x + w / 2, y + h / 2 + 3, 12, fill=BODY_SHADE, outline="", tags=tag)
+            self.face = rounded_rect(self.c, x - w / 2, y - h / 2, x + w / 2, y + h / 2, 12, fill=fill, outline=KEY_EDGE, width=1, tags=tag)
+        self.text = self.c.create_text(x, y, text=label, fill=text_fill, font=font, tags=tag)
+        self.pressed = False
+        self.c.tag_bind(tag, "<ButtonPress-1>", self.on_press)
+        self.c.tag_bind(tag, "<ButtonRelease-1>", self.on_release)
+        self.c.tag_bind(tag, "<Enter>", lambda e: self.c.config(cursor="hand2" if self.enabled else ""))
+        self.c.tag_bind(tag, "<Leave>", lambda e: self.c.config(cursor=""))
+
+    def on_press(self, _e=None):
+        if not self.enabled:
+            return
+        self.pressed = True
+        self.c.move(self.face, 0, 2)
+        self.c.move(self.text, 0, 2)
+        self.c.itemconfig(self.face, fill=KEY_PRESSED if self.fill == KEY else self.fill)
+
+    def on_release(self, _e=None):
+        if not self.pressed:
+            return
+        self.pressed = False
+        self.c.move(self.face, 0, -2)
+        self.c.move(self.text, 0, -2)
+        self.c.itemconfig(self.face, fill=self.fill)
+        self.command()
+
+    def set_enabled(self, on):
+        self.enabled = on
+        self.c.itemconfig(self.text, fill=self.text_fill if on else KEY_DIM)
+
+    def set_label(self, label):
+        self.c.itemconfig(self.text, text=label)
+
+    def set_fill(self, fill):
+        self.fill = fill
+        self.c.itemconfig(self.face, fill=fill)
+
 
 class LANGameController:
     def __init__(self, root):
         self.root = root
         self.root.title("LAN Kumandası")
-        self.root.geometry("400x700")
-        self.root.configure(bg="#0B0F19")
+        self.root.configure(bg=BODY)
         self.root.resizable(False, False)
-        
+
         self.game_process = None
         self.server_running = False
         self.running_port = None
         self.selected_game = None
+        self.games = []
+        self.game_index = 0
+        self.port = 8080
         self.qr_window = None
-        self.qr_photo = None  # Tk görüntüsü çöp toplayıcıya gitmesin diye referans
-        
+        self.flash_job = None
+
         self.setup_ui()
         self.load_games()
         self.fit_window()
+        self.root.after(1000, self.watch_process)
 
     def fit_window(self):
-        """Pencereyi içeriğe göre boyutlandır (yüksek DPI ölçeklemede butonlar kesilmesin)"""
+        """Pencereyi ekranın ortasına koy"""
         self.root.update_idletasks()
-        width = max(400, self.root.winfo_reqwidth())
-        height = max(700, self.root.winfo_reqheight())
         screen_w = self.root.winfo_screenwidth()
         screen_h = self.root.winfo_screenheight()
-        height = min(height, screen_h - 80)  # görev çubuğu + başlık çubuğu payı
-        x = max(0, (screen_w - width) // 2)
-        y = max(0, (screen_h - height) // 2 - 30)
-        self.root.geometry(f"{width}x{height}+{x}+{y}")
+        x = max(0, (screen_w - W) // 2)
+        y = max(0, (screen_h - H) // 2 - 30)
+        self.root.geometry(f"{W}x{H}+{x}+{y}")
 
+    # ------------------------------------------------------------------ arayüz
     def setup_ui(self):
-        # Header
-        header = tk.Frame(self.root, bg="#1F2937", height=80)
-        header.pack(fill=tk.X, padx=20, pady=(20, 10))
-        
-        title = tk.Label(
-            header,
-            text="LAN KUMANDASI",
-            font=("Segoe UI", 24, "bold"),
-            bg="#1F2937",
-            fg="#FFFFFF"
-        )
-        title.pack(pady=20)
-        
-        # Status Card
-        status_frame = tk.Frame(self.root, bg="#1F2937", relief=tk.FLAT)
-        status_frame.pack(fill=tk.X, padx=20, pady=10)
-        
-        tk.Label(
-            status_frame,
-            text="🌐 Sunucu Durumu",
-            font=("Segoe UI", 12, "bold"),
-            bg="#1F2937",
-            fg="#9CA3AF"
-        ).pack(pady=(15, 5))
-        
-        self.status_label = tk.Label(
-            status_frame,
-            text="⚪ KAPALI",
-            font=("Segoe UI", 16, "bold"),
-            bg="#1F2937",
-            fg="#EF4444"
-        )
-        self.status_label.pack(pady=(0, 15))
-        
-        # IP Address
-        ip_frame = tk.Frame(status_frame, bg="#1F2937")
-        ip_frame.pack(pady=(0, 15))
-        
-        tk.Label(
-            ip_frame,
-            text="📡 IP Adresiniz:",
-            font=("Segoe UI", 10),
-            bg="#1F2937",
-            fg="#9CA3AF"
-        ).pack(side=tk.LEFT, padx=(0, 10))
-        
-        ip = self.get_local_ip()
-        self.ip_label = tk.Label(
-            ip_frame,
-            text=ip,
-            font=("Segoe UI", 11, "bold"),
-            bg="#1F2937",
-            fg="#10B981"
-        )
-        self.ip_label.pack(side=tk.LEFT)
-        
-        # Port Setting
-        port_frame = tk.Frame(self.root, bg="#1F2937")
-        port_frame.pack(fill=tk.X, padx=20, pady=10)
-        
-        tk.Label(
-            port_frame,
-            text="🔌 Port:",
-            font=("Segoe UI", 11, "bold"),
-            bg="#1F2937",
-            fg="#FFFFFF"
-        ).pack(side=tk.LEFT, padx=(15, 10))
-        
-        self.port_var = tk.StringVar(value="8080")
-        port_entry = tk.Entry(
-            port_frame,
-            textvariable=self.port_var,
-            font=("Segoe UI", 11),
-            bg="#374151",
-            fg="#FFFFFF",
-            relief=tk.FLAT,
-            insertbackground="#FFFFFF",
-            width=8
-        )
-        port_entry.pack(side=tk.LEFT, padx=(0, 15), ipady=5)
-        
-        # Game Selection
-        game_frame = tk.Frame(self.root, bg="#1F2937")
-        game_frame.pack(fill=tk.BOTH, expand=True, padx=20, pady=10)
-        
-        tk.Label(
-            game_frame,
-            text="🎯 Oyun Seçimi",
-            font=("Segoe UI", 12, "bold"),
-            bg="#1F2937",
-            fg="#FFFFFF"
-        ).pack(pady=(15, 10))
-        
-        # Listbox with scrollbar
-        list_frame = tk.Frame(game_frame, bg="#1F2937")
-        list_frame.pack(fill=tk.BOTH, expand=True, padx=15, pady=(0, 15))
-        
-        scrollbar = tk.Scrollbar(list_frame)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        
-        self.games_listbox = tk.Listbox(
-            list_frame,
-            font=("Segoe UI", 12),
-            bg="#374151",
-            fg="#FFFFFF",
-            selectbackground="#10B981",
-            selectforeground="#FFFFFF",
-            relief=tk.FLAT,
-            height=5,
-            yscrollcommand=scrollbar.set
-        )
-        self.games_listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        scrollbar.config(command=self.games_listbox.yview)
-        
-        self.games_listbox.bind('<<ListboxSelect>>', self.on_game_select)
-        
-        # Control Buttons
-        control_frame = tk.Frame(self.root, bg="#0B0F19")
-        # Butonlar oyun listesinden önce yerleşir: yer azsa liste küçülür, butonlar kesilmez
-        control_frame.pack(side=tk.BOTTOM, fill=tk.X, padx=20, pady=(10, 20), before=game_frame)
-        
-        # Start Button
-        self.start_btn = tk.Button(
-            control_frame,
-            text="▶ SUNUCUYU BAŞLAT",
-            font=("Segoe UI", 13, "bold"),
-            bg="#10B981",
-            fg="#FFFFFF",
-            activebackground="#059669",
-            activeforeground="#FFFFFF",
-            relief=tk.FLAT,
-            cursor="hand2",
-            command=self.toggle_server,
-            height=2
-        )
-        self.start_btn.pack(fill=tk.X, pady=5)
-        
-        # Open Browser Button
-        self.browser_btn = tk.Button(
-            control_frame,
-            text="🌐 TARAYICIYI AÇ",
-            font=("Segoe UI", 11, "bold"),
-            bg="#3B82F6",
-            fg="#FFFFFF",
-            activebackground="#2563EB",
-            activeforeground="#FFFFFF",
-            relief=tk.FLAT,
-            cursor="hand2",
-            command=self.open_browser,
-            state=tk.DISABLED
-        )
-        self.browser_btn.pack(fill=tk.X, pady=5)
+        c = self.canvas = tk.Canvas(self.root, width=W, height=H, bg=BODY, highlightthickness=0)
+        c.pack()
 
-        # QR Code Button
-        self.qr_btn = tk.Button(
-            control_frame,
-            text="📱 QR KOD (TELEFONLA KATIL)",
-            font=("Segoe UI", 11, "bold"),
-            bg="#8B5CF6",
-            fg="#FFFFFF",
-            activebackground="#7C3AED",
-            activeforeground="#FFFFFF",
-            relief=tk.FLAT,
-            cursor="hand2",
-            command=self.show_qr_window,
-            state=tk.DISABLED
-        )
-        self.qr_btn.pack(fill=tk.X, pady=5)
+        # pencerenin kendisi kumandanın gövdesi: ayrı bir çerçeve çizilmez
+        # kızılötesi göz + marka
+        c.create_oval(W / 2 - 7, 30, W / 2 + 7, 44, fill="#1a0f12", outline="#4a2a30")
+        c.create_text(W / 2, 62, text="K · L A N", fill="#8d9097", font=("Segoe UI Semibold", -11))
 
-        # Refresh Button
-        refresh_btn = tk.Button(
-            control_frame,
-            text="↻ YENİLE",
-            font=("Segoe UI", 10),
-            bg="#374151",
-            fg="#FFFFFF",
-            activebackground="#4B5563",
-            activeforeground="#FFFFFF",
-            relief=tk.FLAT,
-            cursor="hand2",
-            command=self.load_games
-        )
-        refresh_btn.pack(fill=tk.X, pady=5)
-        
-        # Exit Button
-        exit_btn = tk.Button(
-            control_frame,
-            text="✕ ÇIKIŞ",
-            font=("Segoe UI", 10),
-            bg="#EF4444",
-            fg="#FFFFFF",
-            activebackground="#DC2626",
-            activeforeground="#FFFFFF",
-            relief=tk.FLAT,
-            cursor="hand2",
-            command=self.quit_app
-        )
-        exit_btn.pack(fill=tk.X, pady=5)
-        
+        # güç tuşu
+        self.power_key = Key(self, W - 66, 46, 38, 38, "⏻", self.toggle_server, shape="circle",
+                             fill=POWER, text_fill="#fff4ee", font=("Segoe UI Symbol", -17))
+        c.create_text(W - 66, 76, text="YAYIN", fill=KEY_DIM, font=("Segoe UI", -9))
+
+        # ekran
+        rounded_rect(c, 40, 90, W - 40, 282, 18, fill=SCREEN_BEZEL, outline="#3f4247")
+        rounded_rect(c, 50, 100, W - 50, 272, 10, fill=SCREEN, outline="")
+        c.create_line(56, 103, W - 56, 103, fill="#1f2c25")   # cam yansıması
+        self.scr_status = c.create_text(64, 120, anchor="w", text="", font=("Consolas", -12, "bold"))
+        self.scr_port = c.create_text(W - 64, 120, anchor="e", text="", fill=SCREEN_DIM, font=("Consolas", -12))
+        self.scr_slot = c.create_text(W / 2, 150, text="", fill=SCREEN_DIM, font=("Consolas", -11))
+        self.scr_left = c.create_text(68, 186, text="‹", fill=SCREEN_DIM, font=("Consolas", -26))
+        self.scr_right = c.create_text(W - 68, 186, text="›", fill=SCREEN_DIM, font=("Consolas", -26))
+        self.scr_game = c.create_text(W / 2, 186, text="", fill=SCREEN_TEXT, font=("Segoe UI Semibold", -22))
+        self.scr_addr = c.create_text(W / 2, 224, text="", fill=SCREEN_TEXT, font=("Consolas", -14))
+        self.scr_hint = c.create_text(W / 2, 252, text="", fill=SCREEN_DIM, font=("Consolas", -11))
+
+        # yön tuşları + OK
+        cx, cy = W / 2, 398
+        c.create_oval(cx - 92, cy - 92 + 4, cx + 92, cy + 92 + 4, fill=BODY_SHADE, outline="")
+        c.create_oval(cx - 92, cy - 92, cx + 92, cy + 92, fill=RING, outline=KEY_EDGE)
+        for dx, dy, glyph, step in ((0, -62, "▲", -1), (0, 62, "▼", 1), (-62, 0, "◀", -1), (62, 0, "▶", 1)):
+            Key(self, cx + dx, cy + dy, 44, 44, glyph, lambda s=step: self.step_game(s), shape="circle",
+                fill=RING, text_fill="#b9bcc2", font=("Segoe UI Symbol", -13))
+        self.ok_key = Key(self, cx, cy, 78, 78, "BAŞLAT", self.toggle_server, shape="circle",
+                          fill="#43474e", text_fill=KEY_TEXT, font=("Segoe UI Semibold", -12))
+        c.create_text(cx, cy + 112, text="oyun seç  ·  OK ile başlat", fill=KEY_DIM, font=("Segoe UI", -10))
+
+        # alt tuş takımı
+        cols = (W / 2 - 96, W / 2, W / 2 + 96)
+        self.qr_key = Key(self, cols[0], 562, 84, 46, "QR KOD", self.show_qr_window)
+        self.browser_key = Key(self, cols[1], 562, 84, 46, "TARAYICI", self.open_browser)
+        self.port_key = Key(self, cols[2], 562, 84, 46, "PORT", self.ask_port)
+        self.copy_key = Key(self, cols[0], 622, 84, 46, "KOPYALA", self.copy_url)
+        Key(self, cols[1], 622, 84, 46, "YENİLE", self.load_games)
+        Key(self, cols[2], 622, 84, 46, "ÇIKIŞ", self.quit_app, text_fill="#f0a493")
+
+        # hoparlör ızgarası
+        for i in range(7):
+            x = W / 2 - 36 + i * 12
+            c.create_oval(x - 2, 664, x + 2, 668, fill="#1c1d20", outline="")
+
+        # klavye kısayolları
+        for seq, fn in (("<Up>", lambda e: self.step_game(-1)), ("<Left>", lambda e: self.step_game(-1)),
+                        ("<Down>", lambda e: self.step_game(1)), ("<Right>", lambda e: self.step_game(1)),
+                        ("<Return>", lambda e: self.toggle_server())):
+            self.root.bind(seq, fn)
+
+        self.refresh_screen()
+
+    def refresh_screen(self, hint=None):
+        c = self.canvas
+        on = self.server_running
+        c.itemconfig(self.scr_status, text="● YAYINDA" if on else "○ KAPALI", fill=SCREEN_ON if on else SCREEN_OFF)
+        c.itemconfig(self.scr_port, text=f"PORT {self.running_port if on else self.port}")
+        if self.games:
+            g = self.games[self.game_index]
+            c.itemconfig(self.scr_slot, text=f"OYUN {self.game_index + 1}/{len(self.games)}")
+            name = g["title"]
+            c.itemconfig(self.scr_game, text=name if len(name) <= 20 else name[:19] + "…")
+        else:
+            c.itemconfig(self.scr_slot, text="OYUN 0/0")
+            c.itemconfig(self.scr_game, text="oyun yok")
+        arrows = SCREEN_DIM if (len(self.games) > 1 and not on) else SCREEN
+        c.itemconfig(self.scr_left, fill=arrows)
+        c.itemconfig(self.scr_right, fill=arrows)
+        c.itemconfig(self.scr_addr, text=self.lan_url().replace("http://", "") if on else f"{self.get_local_ip()}")
+        if hint is None:
+            hint = "telefonla katıl: QR KOD" if on else "OK ile sunucuyu başlat"
+        c.itemconfig(self.scr_hint, text=hint)
+
+        self.ok_key.set_label("DURDUR" if on else "BAŞLAT")
+        self.ok_key.set_fill("#5a3a34" if on else "#43474e")
+        self.power_key.set_fill(POWER_ON if on else POWER)
+        for k in (self.qr_key, self.browser_key, self.copy_key):
+            k.set_enabled(on)
+        self.port_key.set_enabled(not on)
+
+    def flash(self, text, ms=2500):
+        """Ekranın alt satırında kısa bir bilgi göster"""
+        self.refresh_screen(hint=text)
+        if self.flash_job:
+            self.root.after_cancel(self.flash_job)
+        self.flash_job = self.root.after(ms, self.refresh_screen)
+
+    # ------------------------------------------------------------------ oyunlar
     def get_local_ip(self):
         """Yerel IP adresini al"""
         try:
@@ -255,62 +235,91 @@ class LANGameController:
             ip = s.getsockname()[0]
             s.close()
             return ip
-        except:
+        except OSError:
             return "localhost"
-    
+
     def load_games(self):
-        """Oyunları yükle"""
-        self.games_listbox.delete(0, tk.END)
+        """games klasöründeki *_game.py dosyalarını yükle"""
+        current = self.selected_game["file"] if self.selected_game else None
         self.games = []
-        
-        games_dir = os.path.join(os.path.dirname(__file__), "games")
-        
-        if not os.path.exists(games_dir):
-            self.games_listbox.insert(tk.END, "❌ Oyun bulunamadı!")
+        games_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "games")
+        if os.path.exists(games_dir):
+            for file in sorted(os.listdir(games_dir)):
+                if file.endswith("_game.py"):
+                    path = os.path.join(games_dir, file)
+                    self.games.append({
+                        "name": file.replace("_game.py", "").upper(),
+                        "title": self.game_title(path),
+                        "file": file,
+                        "path": path,
+                    })
+        files = [g["file"] for g in self.games]
+        self.game_index = files.index(current) if current in files else 0
+        self.selected_game = self.games[self.game_index] if self.games else None
+        if hasattr(self, "canvas"):
+            self.flash(f"{len(self.games)} oyun bulundu" if self.games else "games klasöründe oyun yok")
+
+    @staticmethod
+    def game_title(path):
+        """Oyun sayfasının <title>'ı (ör. "Bilgi Yarışması"); bulunamazsa dosya adı"""
+        try:
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+            m = re.search(r"<title>([^<]+)</title>", text)
+            if m:
+                return m.group(1).strip()
+        except OSError:
+            pass
+        return os.path.basename(path).replace("_game.py", "").replace("_", " ").title()
+
+    def step_game(self, step):
+        if self.server_running:
+            self.flash("önce yayını durdur")
             return
-        
-        for file in os.listdir(games_dir):
-            if file.endswith("_game.py"):
-                game_name = file.replace("_game.py", "").upper()
-                game_path = os.path.join(games_dir, file)
-                
-                self.games.append({
-                    "name": game_name,
-                    "file": file,
-                    "path": game_path
-                })
-                
-                self.games_listbox.insert(tk.END, f"🎲 {game_name}")
-        
         if not self.games:
-            self.games_listbox.insert(tk.END, "❌ Oyun bulunamadı!")
-    
-    def on_game_select(self, event):
-        """Oyun seçildiğinde"""
-        selection = self.games_listbox.curselection()
-        if selection:
-            idx = selection[0]
-            if idx < len(self.games):
-                self.selected_game = self.games[idx]
-    
+            return
+        self.game_index = (self.game_index + step) % len(self.games)
+        self.selected_game = self.games[self.game_index]
+        self.refresh_screen()
+
+    # ------------------------------------------------------------------ sunucu
     def toggle_server(self):
         """Sunucuyu başlat/durdur"""
         if not self.server_running:
             self.start_server()
         else:
             self.stop_server()
-    
+
+    def ensure_server_packages(self):
+        """Kaynak koddan çalışırken oyun sunucusunun ihtiyacı olan aiohttp kurulu mu?"""
+        if getattr(sys, "frozen", False) or importlib.util.find_spec("aiohttp") is not None:
+            return True
+        if not messagebox.askyesno(
+                "Eksik paket",
+                "Oyun sunucusu için 'aiohttp' paketi gerekli ama bu Python'da kurulu değil.\n\n"
+                "Şimdi kurulsun mu? (pip install -r requirements.txt)"):
+            return False
+        req = os.path.join(os.path.dirname(os.path.abspath(__file__)), "requirements.txt")
+        self.flash("paketler kuruluyor...", 60000)
+        self.root.update()
+        result = subprocess.run([sys.executable, "-m", "pip", "install", "-r", req],
+                                capture_output=True, text=True)
+        importlib.invalidate_caches()
+        if result.returncode != 0 or importlib.util.find_spec("aiohttp") is None:
+            messagebox.showerror("Kurulum başarısız", (result.stderr or result.stdout)[-800:])
+            self.refresh_screen()
+            return False
+        self.flash("paketler kuruldu")
+        return True
+
     def start_server(self):
         """Sunucuyu başlat"""
         if not self.selected_game:
-            messagebox.showwarning("Uyarı", "Lütfen önce bir oyun seçin!")
+            messagebox.showwarning("Uyarı", "games klasöründe oyun bulunamadı!")
             return
-        
-        port = self.get_port()
-        if port is None:
-            messagebox.showwarning("Uyarı", "Port 1 ile 65535 arasında bir sayı olmalı!")
+        if not self.ensure_server_packages():
             return
-
+        port = self.port
         try:
             if getattr(sys, "frozen", False):
                 # .exe içinde sys.executable K-LAN.exe'nin kendisidir;
@@ -320,49 +329,35 @@ class LANGameController:
                 cmd = [sys.executable, self.selected_game['path']]
             cmd += ["--port", str(port)]
 
-            # Oyunu arka planda, seçilen portla başlat
             self.game_process = subprocess.Popen(
                 cmd,
-                cwd=os.path.dirname(__file__),
+                cwd=os.path.dirname(os.path.abspath(__file__)),
                 creationflags=subprocess.CREATE_NEW_CONSOLE if os.name == 'nt' else 0
             )
-            
             self.server_running = True
             self.running_port = port
-            self.status_label.config(text="🟢 ÇALIŞIYOR", fg="#10B981")
-            self.start_btn.config(
-                text="⏹ SUNUCUYU DURDUR",
-                bg="#EF4444",
-                activebackground="#DC2626"
-            )
-            self.browser_btn.config(state=tk.NORMAL)
-            self.qr_btn.config(state=tk.NORMAL)
-
-            # Adres + QR kod penceresi (telefonla okutup katılmak için)
-            self.show_qr_window()
-            
+            self.refresh_screen()
+            self.show_qr_window()   # telefonla okutup katılmak için
         except Exception as e:
             messagebox.showerror("Hata", f"Sunucu başlatılamadı:\n{e}")
-    
-    def stop_server(self):
+
+    def stop_server(self, notice="yayın durduruldu"):
         """Sunucuyu durdur"""
         if self.game_process:
             self.kill_game_process(self.game_process)
             self.game_process = None
-        
         self.server_running = False
-        self.status_label.config(text="⚪ KAPALI", fg="#EF4444")
-        self.start_btn.config(
-            text="▶ SUNUCUYU BAŞLAT",
-            bg="#10B981",
-            activebackground="#059669"
-        )
-        self.browser_btn.config(state=tk.DISABLED)
-        self.qr_btn.config(state=tk.DISABLED)
         self.close_qr_window()
+        self.flash(notice)
 
-        messagebox.showinfo("Durduruldu", "Sunucu kapatıldı.")
-        
+    def watch_process(self):
+        """Oyun sunucusu kendi kendine kapandıysa (hata, pencere kapatıldı) ekranda göster"""
+        if self.server_running and self.game_process and self.game_process.poll() is not None:
+            code = self.game_process.returncode
+            self.game_process = None
+            self.stop_server(notice=f"sunucu kapandı (kod {code})" if code else "sunucu kapandı")
+        self.root.after(1000, self.watch_process)
+
     @staticmethod
     def kill_game_process(proc):
         """Oyun sunucusunu alt süreçleriyle birlikte kapat.
@@ -386,28 +381,26 @@ class LANGameController:
         except subprocess.TimeoutExpired:
             proc.kill()
 
-    def get_port(self):
-        """Port alanını doğrula; geçersizse None döndür"""
-        try:
-            port = int(self.port_var.get().strip())
-        except ValueError:
-            return None
-        return port if 1 <= port <= 65535 else None
+    def ask_port(self):
+        value = simpledialog.askinteger("Port", "Sunucu portu (1-65535):", parent=self.root,
+                                        initialvalue=self.port, minvalue=1, maxvalue=65535)
+        if value:
+            self.port = value
+            self.refresh_screen()
 
     def lan_url(self):
         """Diğer cihazların bağlanacağı adres"""
         return f"http://{self.get_local_ip()}:{self.running_port}"
 
-    @staticmethod
-    def make_qr_image(data, size=260):
-        """data için QR kod üret, size x size piksellik PIL görüntüsü döndür"""
-        qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=10, border=2)
-        qr.add_data(data)
-        qr.make(fit=True)
-        img = qr.make_image(fill_color="black", back_color="white")
-        img = img.get_image() if hasattr(img, "get_image") else img
-        return img.convert("RGB").resize((size, size), Image.NEAREST)
+    def copy_url(self):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(self.lan_url())
+        self.flash("adres kopyalandı")
 
+    def open_browser(self):
+        webbrowser.open(f"http://localhost:{self.running_port}")
+
+    # ------------------------------------------------------------------ QR
     def show_qr_window(self):
         """Sunucu adresini ve QR kodunu gösteren pencere"""
         if not self.server_running:
@@ -418,75 +411,73 @@ class LANGameController:
             return
 
         url = self.lan_url()
-        bg = "#0B0F19"
         win = tk.Toplevel(self.root)
         win.title("Telefonla Katıl")
-        win.configure(bg=bg)
+        win.configure(bg=BODY)
         win.resizable(False, False)
         win.transient(self.root)
         win.protocol("WM_DELETE_WINDOW", self.close_qr_window)
         self.qr_window = win
 
-        game_name = self.selected_game["name"] if self.selected_game else "Oyun"
-        tk.Label(win, text=f"🎮 {game_name} sunucusu çalışıyor", font=("Segoe UI", 13, "bold"),
-                 bg=bg, fg="#FFFFFF").pack(padx=24, pady=(18, 6))
-        tk.Label(win, text="Aynı Wi-Fi ağındaki telefonun kamerasıyla okut:",
-                 font=("Segoe UI", 10), bg=bg, fg="#9CA3AF").pack(padx=24)
+        game_name = self.selected_game["title"] if self.selected_game else "Oyun"
+        tk.Label(win, text=f"{game_name} yayında", font=("Segoe UI Semibold", -18),
+                 bg=BODY, fg=KEY_TEXT).pack(padx=26, pady=(20, 2))
+        tk.Label(win, text="Aynı Wi-Fi'daki telefonun kamerasıyla okut",
+                 font=("Segoe UI", -12), bg=BODY, fg="#a3a7ad").pack(padx=26)
 
-        if qrcode is not None:
-            self.qr_photo = ImageTk.PhotoImage(self.make_qr_image(url))
-            tk.Label(win, image=self.qr_photo, bg="#FFFFFF", bd=0).pack(padx=24, pady=12)
-        else:
-            tk.Label(win, text="(QR kod için: pip install qrcode Pillow)", font=("Segoe UI", 10),
-                     bg=bg, fg="#F59E0B").pack(padx=24, pady=12)
+        mods = qr_matrix(url)
+        quiet = 4
+        n = len(mods) + quiet * 2
+        cell = max(4, 264 // n)
+        side = n * cell
+        qr = tk.Canvas(win, width=side, height=side, bg="#ffffff", highlightthickness=0)
+        for y, row in enumerate(mods):
+            for x, dark in enumerate(row):
+                if dark:
+                    x0, y0 = (x + quiet) * cell, (y + quiet) * cell
+                    qr.create_rectangle(x0, y0, x0 + cell, y0 + cell, fill="#000000", outline="")
+        qr.pack(padx=26, pady=14)
 
-        tk.Label(win, text=url, font=("Segoe UI", 14, "bold"), bg=bg, fg="#10B981").pack(padx=24)
-        if url.startswith("http://localhost"):
-            tk.Label(win, text="⚠️ Ağ bağlantısı bulunamadı; telefonlar bu adrese bağlanamaz.",
-                     font=("Segoe UI", 9), bg=bg, fg="#F59E0B").pack(padx=24, pady=(4, 0))
+        tk.Label(win, text=url.replace("http://", ""), font=("Consolas", -18, "bold"),
+                 bg=BODY, fg=SCREEN_ON).pack(padx=26)
+        if "localhost" in url:
+            tk.Label(win, text="Ağ bağlantısı bulunamadı; telefonlar bu adrese bağlanamaz.",
+                     font=("Segoe UI", -11), bg=BODY, fg=ACCENT).pack(padx=26, pady=(4, 0))
 
-        btns = tk.Frame(win, bg=bg)
-        btns.pack(fill=tk.X, padx=24, pady=(12, 18))
+        btns = tk.Frame(win, bg=BODY)
+        btns.pack(fill=tk.X, padx=26, pady=(14, 20))
+        style = dict(font=("Segoe UI Semibold", -13), relief=tk.FLAT, cursor="hand2", bd=0,
+                     bg=KEY, fg=KEY_TEXT, activebackground=KEY_PRESSED, activeforeground=KEY_TEXT)
 
         def copy_url():
-            self.root.clipboard_clear()
-            self.root.clipboard_append(url)
-            copy_btn.config(text="✓ KOPYALANDI")
+            self.copy_url()
+            copy_btn.config(text="Kopyalandı")
 
-        copy_btn = tk.Button(btns, text="📋 ADRESİ KOPYALA", font=("Segoe UI", 10, "bold"),
-                             bg="#3B82F6", fg="#FFFFFF", activebackground="#2563EB",
-                             activeforeground="#FFFFFF", relief=tk.FLAT, cursor="hand2",
-                             command=copy_url)
-        copy_btn.pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(0, 5), ipady=4)
-        tk.Button(btns, text="KAPAT", font=("Segoe UI", 10, "bold"), bg="#374151", fg="#FFFFFF",
-                  activebackground="#4B5563", activeforeground="#FFFFFF", relief=tk.FLAT,
-                  cursor="hand2", command=self.close_qr_window).pack(
-                      side=tk.LEFT, expand=True, fill=tk.X, padx=(5, 0), ipady=4)
+        copy_btn = tk.Button(btns, text="Adresi kopyala", command=copy_url, **style)
+        copy_btn.pack(side=tk.LEFT, expand=True, fill=tk.X, padx=(0, 5), ipady=6)
+        tk.Button(btns, text="Kapat", command=self.close_qr_window, **style).pack(
+            side=tk.LEFT, expand=True, fill=tk.X, padx=(5, 0), ipady=6)
 
-        # Ana pencerenin ortasına yerleştir
+        # kumandanın yanına yerleştir
         win.update_idletasks()
-        x = self.root.winfo_rootx() + (self.root.winfo_width() - win.winfo_reqwidth()) // 2
-        y = self.root.winfo_rooty() + 40
-        win.geometry(f"+{max(0, x)}+{max(0, y)}")
+        x = self.root.winfo_rootx() + W + 12
+        if x + win.winfo_reqwidth() > self.root.winfo_screenwidth():
+            x = max(0, self.root.winfo_rootx() - win.winfo_reqwidth() - 12)
+        win.geometry(f"+{x}+{max(0, self.root.winfo_rooty() + 40)}")
 
     def close_qr_window(self):
         if self.qr_window is not None and self.qr_window.winfo_exists():
             self.qr_window.destroy()
         self.qr_window = None
 
-    def open_browser(self):
-        """Tarayıcıyı aç"""
-        url = f"http://localhost:{self.running_port}"
-        webbrowser.open(url)
-    
     def quit_app(self):
         """Uygulamadan çık"""
         if self.server_running:
-            if messagebox.askyesno("Çıkış", "Sunucu çalışıyor. Yine de çıkmak istiyor musunuz?"):
-                self.stop_server()
-                self.root.quit()
-        else:
-            self.root.quit()
+            if not messagebox.askyesno("Çıkış", "Sunucu çalışıyor. Yine de çıkmak istiyor musunuz?"):
+                return
+            self.stop_server()
+        self.root.quit()
+
 
 def run_game_mode():
     """`--run-game <oyun.py> [--port N]` verildiyse oyunu bu süreçte çalıştır.
@@ -505,6 +496,7 @@ def run_game_mode():
     import runpy
     runpy.run_path(game_path, run_name="__main__")
     return True
+
 
 if __name__ == "__main__":
     if run_game_mode():

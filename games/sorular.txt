@@ -1,0 +1,50 @@
+# Bilgi Yarışması soruları
+# Her satır bir soru:  Soru | Doğru cevap | Yanlış cevap | Yanlış cevap | Yanlış cevap
+# - İlk cevap DOĞRU olandır; oyunda şıkların sırası her seferinde karıştırılır.
+# - 2 ile 4 arası cevap yazılabilir.
+# - # ile başlayan satırlar ve boş satırlar yok sayılır.
+# - Dosya her yeni yarışma başlarken yeniden okunur: sunucuyu kapatmadan soru ekleyebilirsiniz.
+
+Türkiye'nin başkenti neresidir? | Ankara | İstanbul | İzmir | Bursa
+Türkiye Cumhuriyeti hangi yıl ilan edildi? | 1923 | 1920 | 1919 | 1938
+İstiklal Marşı'nın şairi kimdir? | Mehmet Akif Ersoy | Namık Kemal | Tevfik Fikret | Ziya Gökalp
+Nutuk'u kim yazmıştır? | Mustafa Kemal Atatürk | İsmet İnönü | Ziya Gökalp | Halide Edip Adıvar
+İstanbul'u fetheden padişah kimdir? | Fatih Sultan Mehmet | Kanuni Sultan Süleyman | Yavuz Sultan Selim | II. Murad
+Türkiye kaç coğrafi bölgeye ayrılır? | 7 | 6 | 8 | 5
+Hangisi Türkiye'nin coğrafi bölgelerinden biri değildir? | Trakya Bölgesi | Ege Bölgesi | Karadeniz Bölgesi | İç Anadolu Bölgesi
+Türkiye'nin en yüksek dağı hangisidir? | Ağrı Dağı | Erciyes Dağı | Uludağ | Kaçkar Dağı
+Türkiye'nin en büyük gölü hangisidir? | Van Gölü | Tuz Gölü | Beyşehir Gölü | Eğirdir Gölü
+Tamamı Türkiye sınırları içinde kalan en uzun nehir hangisidir? | Kızılırmak | Sakarya | Yeşilırmak | Büyük Menderes
+Mevlana'nın türbesi hangi şehirdedir? | Konya | Bursa | Kayseri | Sivas
+Antik Truva kenti hangi ilimizdedir? | Çanakkale | İzmir | Aydın | Muğla
+Türkiye'de en çok çay hangi ilde yetiştirilir? | Rize | Trabzon | Artvin | Giresun
+Hangisi telli bir çalgıdır? | Bağlama | Ney | Darbuka | Zurna
+Japonya'nın başkenti neresidir? | Tokyo | Kyoto | Osaka | Seul
+Eyfel Kulesi hangi şehirdedir? | Paris | Londra | Roma | Berlin
+Yüzölçümü en büyük kıta hangisidir? | Asya | Afrika | Avrupa | Kuzey Amerika
+Dünyanın en büyük okyanusu hangisidir? | Büyük Okyanus (Pasifik) | Atlas Okyanusu | Hint Okyanusu | Arktik Okyanusu
+Everest Dağı hangi sıradağlardadır? | Himalayalar | Alpler | And Dağları | Kafkas Dağları
+Güneş Sistemi'nin en büyük gezegeni hangisidir? | Jüpiter | Satürn | Neptün | Dünya
+"Kızıl Gezegen" olarak bilinen gezegen hangisidir? | Mars | Venüs | Merkür | Jüpiter
+Belirgin halkalarıyla ünlü gezegen hangisidir? | Satürn | Mars | Venüs | Merkür
+Ay'a ayak basan ilk insan kimdir? | Neil Armstrong | Buzz Aldrin | Yuri Gagarin | Michael Collins
+Işık boşlukta saniyede yaklaşık kaç kilometre yol alır? | 300.000 | 30.000 | 3.000.000 | 150.000
+Suyun kimyasal formülü nedir? | H2O | CO2 | O2 | NaCl
+Periyodik tabloda "Fe" hangi elementin simgesidir? | Demir | Flor | Fosfor | Kurşun
+Fotosentezde bitkiler havaya hangi gazı verir? | Oksijen | Karbondioksit | Azot | Hidrojen
+İnsan vücudunun en büyük organı hangisidir? | Deri | Karaciğer | Akciğer | Beyin
+İnsan kalbi kaç odacıktan oluşur? | 4 | 2 | 3 | 6
+Hangisi memeli bir hayvan değildir? | Penguen | Yunus | Yarasa | Balina
+Penisilini kim keşfetmiştir? | Alexander Fleming | Louis Pasteur | Marie Curie | Robert Koch
+Bir üçgenin iç açıları toplamı kaç derecedir? | 180 | 360 | 90 | 270
+Hangisi bir asal sayıdır? | 17 | 21 | 27 | 15
+Pi sayısı iki ondalık basamakla nasıl yazılır? | 3,14 | 3,41 | 3,16 | 2,71
+Bir saatte kaç saniye vardır? | 3600 | 360 | 6000 | 1800
+Artık yıl olmayan bir yılda kaç gün vardır? | 365 | 364 | 366 | 360
+Mona Lisa tablosunun ressamı kimdir? | Leonardo da Vinci | Michelangelo | Rafael | Vincent van Gogh
+Romeo ve Juliet'in yazarı kimdir? | William Shakespeare | Charles Dickens | Victor Hugo | Johann Wolfgang von Goethe
+Bir futbol takımı sahada kaç oyuncuyla oynar? | 11 | 10 | 9 | 12
+Bir basketbol takımı sahada kaç oyuncuyla oynar? | 5 | 6 | 7 | 4
+Satrançta oyunun başında her oyuncunun kaç piyonu vardır? | 8 | 6 | 10 | 16
+Olimpiyat bayrağında kaç halka vardır? | 5 | 4 | 6 | 7
+Gökkuşağında geleneksel olarak kaç renk sayılır? | 7 | 5 | 6 | 8

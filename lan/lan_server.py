@@ -350,11 +350,17 @@ html.klan-host [data-guest-only] { display: none !important; }
   }
 
   // ms verilmezse uyarı kalıcıdır (bağlantı geri gelene kadar)
-  function toast(text, kind, ms) {
+  function toast(text, kind, ms, icon) {
     var t = el('klan-toast'); if (!t) return;
-    t.textContent = text; t.className = kind || ''; t.style.display = 'block';
+    t.textContent = ''; if (icon) { withIcon(t, icon, text); } else { t.textContent = text; } t.className = kind || ''; t.style.display = 'block';
     clearTimeout(toast.timer);
     if (ms !== 0) { toast.timer = setTimeout(function () { t.style.display = 'none'; }, ms || 2500); }
+  }
+
+  // Simge ayrı bir <span class="klan-icon"> içinde: oyunlar kendi temalarına göre gizleyebilir
+  function withIcon(node, icon, text) {
+    var i = document.createElement('span'); i.className = 'klan-icon'; i.textContent = icon + ' ';
+    node.appendChild(i); node.appendChild(document.createTextNode(text));
   }
 
   function render() {
@@ -368,7 +374,7 @@ html.klan-host [data-guest-only] { display: none !important; }
     var title = document.createElement('div');
     var note = document.createElement('small');
     if (isHost) {
-      title.textContent = '👑 Sen hostsun';
+      withIcon(title, '👑', 'Sen hostsun');
       note.textContent = 'Oyunu sen başlatır ve yönetirsin';
       box.appendChild(title); box.appendChild(note);
       var others = lobby.players.filter(function (p) { return p.id !== lobby.me && p.online !== false; });
@@ -388,7 +394,7 @@ html.klan-host [data-guest-only] { display: none !important; }
         box.appendChild(sel);
       }
     } else {
-      title.textContent = '👑 Host: ' + (lobby.hostName || '-');
+      withIcon(title, '👑', 'Host: ' + (lobby.hostName || '-'));
       note.textContent = 'Oyunu host başlatır';
       box.appendChild(title); box.appendChild(note);
     }
@@ -396,7 +402,7 @@ html.klan-host [data-guest-only] { display: none !important; }
                             .map(function (p) { return p.name; });
     if (away.length) {
       var w = document.createElement('small');
-      w.textContent = '📶 Bağlantısı koptu: ' + away.join(', ') + ' (bekleniyor)';
+      withIcon(w, '📶', 'Bağlantısı koptu: ' + away.join(', ') + ' (bekleniyor)');
       box.appendChild(w);
     }
   }
@@ -404,7 +410,7 @@ html.klan-host [data-guest-only] { display: none !important; }
   // Bağlantı koptu: sunucu tekrar cevap verince sayfayı yenile; yenilenen sayfa
   // kayıtlı oturumla otomatik olarak aynı oyuncu olarak geri katılır.
   function reconnect() {
-    toast('📶 Bağlantı koptu, yeniden bağlanılıyor...', 'klan-wait', 0);
+    toast('Bağlantı koptu, yeniden bağlanılıyor...', 'klan-wait', 0, '📶');
     function attempt() {
       fetch(location.href, { cache: 'no-store' })
         .then(function (r) { if (r.ok) { leaving = true; location.reload(); } else { setTimeout(attempt, 2000); } })
@@ -435,7 +441,7 @@ html.klan-host [data-guest-only] { display: none !important; }
       if (m.type === 'joined') {
         lobby.me = m.pid; joinedSock = ws;
         if (m.token) { saveSession({ pid: m.pid, token: m.token, name: m.name }); }
-        if (m.resumed) { toast('✅ Tekrar bağlandın', 'klan-ok'); }
+        if (m.resumed) { toast('Tekrar bağlandın', 'klan-ok', undefined, '✅'); }
         render();
       }
       else if (m.type === 'lobby') {
