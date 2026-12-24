@@ -108,8 +108,12 @@ def build_exe():
         "--hidden-import=json",
         "--hidden-import=random",
         "--hidden-import=traceback",
-        # Pillow numpy'yi opsiyonel import ediyor; uygulama kullanmıyor,
-        # kuruluysa exe'yi ~2 kat şişirmesin
+        # yarl (aiohttp'nin parçası) pydantic'i opsiyonel import ediyor; bu Python'da
+        # kuruluysa rich, IPython, matplotlib, torch... diye zincirleme her şeyi çeker,
+        # build dakikalarca sürer. Uygulama bunların hiçbirini kullanmıyor
+        "--exclude-module=pydantic",
+        "--exclude-module=IPython",
+        "--exclude-module=PIL",
         "--exclude-module=numpy",
         "--clean",                     # Önceki build'leri temizle
         "main.py"
