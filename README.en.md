@@ -120,9 +120,9 @@ The character list is in `games/character.txt`; replace it with any names you li
 
 A two-player hide-and-seek set in the Grand Bazaar. The first two players in the room play, and roles swap each round.
 
-1. The **hider** (Saklayan) taps one of 10 sacks to hide the money.
-2. Then they can drag the sacks around to shuffle them (mouse or finger).
-3. The **seeker** (Arayan) taps sacks to look for it; empty sacks are removed.
+1. The **hider** (Saklayan) taps one of 10 sacks to hide the money. The choice is final: the money always stays with that number. They have **1 minute**, and every other screen goes dark meanwhile.
+2. In that time they can drag the sacks anywhere, and shuffle where the numbers are with the **Sayıları karıştır** button. If they finish early they press **Hazırım** (ready). If time runs out before they pick, the money goes into a random sack.
+3. The **seeker**'s (Arayan) screen lights up and they tap sacks to look for the money; empty sacks are removed. Only the hider sees where it is until the round ends.
 
 If the seeker finds it they get **10 akçe**; if only one sack is left without finding it, the hider gets **5 akçe**.
 
@@ -134,10 +134,10 @@ If the seeker finds it they get **10 akçe**; if only one sack is left without f
 
 No Python needed.
 
-1. Double-click `dist\K-LAN.exe`.
+1. Download `K-LAN.exe` from [Releases](https://github.com/Tamerefe/K-LAN/releases/latest) and double-click it.
 2. If Windows Firewall asks, allow **Private networks** (needed for phones to connect).
 
-If there's no `.exe`, double-click `build.bat` in the project folder to build one.
+You can also build it yourself by double-clicking `build.bat` in the project folder (`dist\K-LAN.exe`).
 Details (Turkish): [build-tools/BUILD_INSTRUCTIONS.md](build-tools/BUILD_INSTRUCTIONS.md)
 
 ### With Python (Windows, macOS, Linux)

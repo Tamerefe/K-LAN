@@ -118,9 +118,9 @@ Karakter listesi `games/character.txt` dosyasındadır, istediğin isimlerle de�
 
 Kapalıçarşı'da iki kişilik saklambaç. Odadaki ilk iki oyuncu oynar, roller her tur değişir.
 
-1. **Saklayan** 10 keseden birine dokunarak parayı saklar.
-2. Sonra keseleri sürükleyip karıştırabilir (fareyle ya da parmakla).
-3. **Arayan** keselere dokunarak parayı arar; boş keseler elenir.
+1. **Saklayan** 10 keseden birine dokunarak parayı saklar. Seçim değişmez: para hep o numarada kalır. Bunun için **1 dakikası** vardır; bu sırada diğer ekranlar kararır.
+2. Aynı sürede keseleri sürükleyip istediği yere taşır, **Sayıları karıştır** düğmesiyle numaraların yerini karıştırır. İşi erken biterse **Hazırım**'a basar. Süre dolduğunda kese seçmemişse para rastgele birine konur.
+3. **Arayan**ın ekranı açılır ve keselere dokunarak parayı arar; boş keseler elenir. Paranın yeri tur bitene kadar yalnızca saklayanda görünür.
 
 Arayan bulursa **10 akçe**, tek kese kalana kadar bulamazsa saklayan **5 akçe** alır.
 
@@ -132,10 +132,10 @@ Arayan bulursa **10 akçe**, tek kese kalana kadar bulamazsa saklayan **5 akçe*
 
 Python gerekmez.
 
-1. `dist\K-LAN.exe` dosyasına çift tıkla.
+1. [Releases](https://github.com/Tamerefe/K-LAN/releases/latest) sayfasından `K-LAN.exe`'yi indirip çift tıkla.
 2. Windows Güvenlik Duvarı sorarsa **Özel ağlar**a izin ver (telefonların bağlanabilmesi için gerekli).
 
-`.exe` yoksa proje klasöründeki `build.bat`'a çift tıklayarak kendin oluşturabilirsin.
+İstersen proje klasöründeki `build.bat`'a çift tıklayarak kendin de oluşturabilirsin (`dist\K-LAN.exe`).
 Ayrıntılar: [build-tools/BUILD_INSTRUCTIONS.md](build-tools/BUILD_INSTRUCTIONS.md)
 
 ### Python ile (Windows, macOS, Linux)

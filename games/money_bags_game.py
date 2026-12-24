@@ -5,7 +5,7 @@ import asyncio
 import os
 import random
 import sys
-import json
+import time
 
 # Add LAN server module
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
@@ -15,6 +15,9 @@ from lan.lan_server import (
 )
 import lan.lan_server as lan_module
 
+PREP_TIME = 60     # seconds the hider has to pick a bag and shuffle (READY ends it early)
+RESULT_PAUSE = 4   # seconds the result stays on screen before the roles swap
+
 # --- Game State ---
 game_state = {
     "round": 0,
@@ -23,7 +26,8 @@ game_state = {
     "money_bag": None,  # 0-9, which bag has the money (chosen by the hider)
     "removed_bags": set(),  # set of bag indices that have been removed
     "bag_positions": {},  # {"0": {"x": 100, "y": 200}, ...}
-    "game_status": "waiting",  # waiting, hiding, playing, round_finished
+    "prep_deadline": 0.0,  # time.monotonic() when the preparation ends
+    "game_status": "waiting",  # waiting, hiding (preparation), playing, round_finished
     "last_guess_result": None,  # "correct", "wrong", or None
     "wrong_count": 0,  # number of wrong guesses in current round
 }
@@ -39,6 +43,8 @@ def reset_game_state():
     game_state["wrong_count"] = 0
     
     game_state["bag_positions"] = default_bag_positions()
+    game_state["prep_deadline"] = time.monotonic() + PREP_TIME
+    schedule(end_prep_on_timeout(game_state["round"]))
 
 def default_bag_positions():
     """Two rows of five. Positions are fractions (0..1) of the free board area,
@@ -53,23 +59,49 @@ def online_players():
     """Players whose connection is up (a dropped player keeps their seat for a while)"""
     return [pid for pid in players if lan_module.is_online(pid)]
 
-async def send_state():
-    """Broadcast game state to all players"""
-    player_list = [{"id": pid, "name": p["name"], "score": p["score"]} 
-                   for pid, p in players.items()]
-    
-    state = {
-        "players": player_list,
+def state_for(pid):
+    """The state as this player may see it.
+
+    While the hider prepares, nobody else gets the board at all, and the money bag stays
+    secret until the round ends: a dark screen alone could be peeked at in the browser."""
+    status = game_state["game_status"]
+    is_hider = pid is not None and pid == game_state["hider_id"]
+    sees_board = is_hider or status != "hiding"
+    sees_money = is_hider or status == "round_finished"
+    return {
+        "players": [{"id": p_id, "name": p["name"], "score": p["score"]}
+                    for p_id, p in players.items()],
         "round": game_state["round"],
         "hider_id": game_state["hider_id"],
         "guesser_id": game_state["guesser_id"],
-        "game_status": game_state["game_status"],
+        "game_status": status,
         "removed_bags": list(game_state["removed_bags"]),
-        "bag_positions": game_state["bag_positions"],
+        "bag_positions": game_state["bag_positions"] if sees_board else {},
+        "money_bag": game_state["money_bag"] if sees_money else None,
+        "prep_left": max(0.0, game_state["prep_deadline"] - time.monotonic()) if status == "hiding" else 0,
         "last_guess_result": game_state["last_guess_result"],
         "wrong_count": game_state["wrong_count"],
     }
-    await broadcast(build_payload("state", **state))
+
+async def send_state():
+    """Send every connection its own view of the game"""
+    dead = []
+    for ws in list(clients):
+        try:
+            await ws.send_str(build_payload("state", **state_for(player_by_ws.get(ws))))
+        except Exception:
+            dead.append(ws)
+    for ws in dead:
+        await lan_module.unregister(ws)
+
+async def send_to(pid, type_, **data):
+    """Send a private message to one player"""
+    for ws, owner in list(player_by_ws.items()):
+        if owner == pid:
+            try:
+                await ws.send_str(build_payload(type_, **data))
+            except Exception:
+                pass   # connection is closing; the page gets the state again when it returns
 
 async def start_game():
     """Start a new round of the game"""
@@ -106,24 +138,52 @@ def valid_bag(value):
         return value
     return None
 
-async def handle_hide(ws, pid, data):
-    """The hider chooses which bag holds the money"""
-    if game_state["game_status"] != "hiding" or pid != game_state["hider_id"]:
-        return
+def is_preparing(pid):
+    return game_state["game_status"] == "hiding" and pid == game_state["hider_id"]
+
+async def handle_hide(pid, data):
+    """The hider chooses which bag holds the money; the choice is final"""
     bag_index = valid_bag(data.get("bag"))
-    if bag_index is None:
+    if not is_preparing(pid) or bag_index is None or game_state["money_bag"] is not None:
         return
     game_state["money_bag"] = bag_index
+    await send_state()
+
+async def handle_shuffle(pid):
+    """Mix which number stands where. The money stays with its number."""
+    if not is_preparing(pid):
+        return
+    places = list(game_state["bag_positions"].values())
+    random.shuffle(places)
+    game_state["bag_positions"] = {str(i): place for i, place in enumerate(places)}
+    await send_state()
+
+async def handle_ready(pid):
+    """The hider does not need the rest of the time"""
+    if not is_preparing(pid):
+        return
+    if game_state["money_bag"] is None:
+        await send_to(pid, "error", msg="Önce parayı koyacağın keseye dokun")
+        return
+    await open_board()
+
+async def end_prep_on_timeout(round_no):
+    await asyncio.sleep(PREP_TIME)
+    if game_state["round"] != round_no or game_state["game_status"] != "hiding":
+        return
+    if game_state["money_bag"] is None:
+        game_state["money_bag"] = random.randrange(10)
+        await send_to(game_state["hider_id"], "auto_picked")
+    await open_board()
+
+async def open_board():
+    """Preparation is over: the other screens light up and the search begins"""
     game_state["game_status"] = "playing"
-    await ws.send_str(build_payload("you_hid", bag=bag_index))   # only the hider learns it
-    await broadcast(build_payload("money_hidden",
-                                 hider_name=players[pid]["name"],
-                                 guesser_name=players[game_state["guesser_id"]]["name"]))
     await send_state()
 
 async def finish_round_then_swap(round_no):
     """Short pause so everyone sees the result, then swap roles - unless the round changed meanwhile"""
-    await asyncio.sleep(2)
+    await asyncio.sleep(RESULT_PAUSE)
     if game_state["round"] == round_no and game_state["game_status"] == "round_finished":
         await swap_roles()
 
@@ -144,8 +204,6 @@ async def handle_guess(pid, data):
     if bag_index in game_state["removed_bags"]:
         return
     
-    game_state["wrong_count"] += 1
-    
     # Check if correct
     if bag_index == game_state["money_bag"]:
         # Correct guess!
@@ -163,6 +221,7 @@ async def handle_guess(pid, data):
         return
     else:
         # Wrong guess
+        game_state["wrong_count"] += 1
         game_state["removed_bags"].add(bag_index)
         game_state["last_guess_result"] = "wrong"
         
@@ -216,15 +275,15 @@ def board_fraction(value):
     return round(min(1.0, max(0.0, float(value))), 4)
 
 async def handle_bag_move(pid, data):
-    """Only the hider may shuffle the bags, and only while the round is on"""
-    if pid != game_state["hider_id"] or game_state["game_status"] not in ("hiding", "playing"):
+    """Only the hider may move the bags, and only during the preparation"""
+    if not is_preparing(pid):
         return
     bag = valid_bag(data.get("bag"))
     x, y = board_fraction(data.get("x")), board_fraction(data.get("y"))
-    if bag is None or x is None or y is None or bag in game_state["removed_bags"]:
+    if bag is None or x is None or y is None:
         return
     game_state["bag_positions"][str(bag)] = {"x": x, "y": y}
-    await broadcast(build_payload("bag_moved", bag=bag, x=x, y=y))
+    await send_to(pid, "bag_moved", bag=bag, x=x, y=y)
 
 async def handle_game_message(ws, data):
     """Handle game-specific WebSocket messages"""
@@ -239,7 +298,15 @@ async def handle_game_message(ws, data):
     
     elif typ == "hide":
         if pid:
-            await handle_hide(ws, pid, payload)
+            await handle_hide(pid, payload)
+    
+    elif typ == "shuffle":
+        if pid:
+            await handle_shuffle(pid)
+    
+    elif typ == "ready":
+        if pid:
+            await handle_ready(pid)
     
     elif typ == "guess":
         if pid:
@@ -266,15 +333,8 @@ async def on_player_left(pid):
         game_state["game_status"] = "waiting"
         await broadcast(build_payload("player_left", msg="Bir oyuncu ayrıldı, ikinci oyuncu bekleniyor"))
 
-async def on_player_joined(ws, pid):
-    """A hider who reloaded the page needs to know again where the money is"""
-    if (pid == game_state["hider_id"] and game_state["money_bag"] is not None
-            and game_state["game_status"] == "playing"):
-        await ws.send_str(build_payload("you_hid", bag=game_state["money_bag"]))
-
 # Override lan_server functions
 lan_module.handle_game_message = handle_game_message
-lan_module.on_player_joined = on_player_joined
 lan_module.send_state = send_state
 lan_module.on_player_left = on_player_left
 lan_module.HOST_ONLY_MESSAGES = {"start_game"}
@@ -387,6 +447,7 @@ INDEX_HTML = r"""<!doctype html>
         repeating-linear-gradient(90deg, rgba(60,35,10,.14) 0 1px, transparent 1px 4px),
         radial-gradient(ellipse at 40% 35%, rgba(255,240,200,.28), transparent 60%);
       box-shadow: inset 0 -8px 12px rgba(60,35,10,.35), 0 8px 10px rgba(0,0,0,.35);
+      z-index: 1;
       transition: transform .2s ease, opacity .25s ease, filter .25s ease;
     }
     /* büzülmüş ağız ve ip */
@@ -401,10 +462,12 @@ INDEX_HTML = r"""<!doctype html>
     }
     .bags-container.can-pick .bag:not(.removed) { cursor: pointer; }
     .bags-container.can-pick .bag:not(.removed):hover { transform: translateY(-4px) rotate(-2deg); }
-    .bag.removed { opacity: .3; transform: scale(.82) translateY(8px); filter: saturate(.2) brightness(.7); cursor: not-allowed; }
+    .bag.removed { opacity: .3; transform: scale(.82) translateY(8px); filter: saturate(.2) brightness(.7); z-index: 0; pointer-events: none; }
 
     /* yalnızca saklayan karıştırabilir: keseyi sürüklemek sayfayı kaydırmasın */
     .bags-container.can-drag .bag { cursor: grab; touch-action: none; }
+    /* only the hider sees bags slide: on the seeker's screen it would give away which ones moved */
+    .bags-container.can-drag .bag:not(.dragging) { transition: left .35s ease, top .35s ease, transform .2s ease; }
     .bag.dragging { cursor: grabbing; transition: none; transform: scale(1.1) rotate(4deg); z-index: 10; box-shadow: inset 0 -8px 12px rgba(60,35,10,.35), 0 18px 22px rgba(0,0,0,.45); }
 
     /* paranın olduğu kese (yalnızca saklayan görür): çuvalın üstüne altın damga */
@@ -424,6 +487,26 @@ INDEX_HTML = r"""<!doctype html>
       100% { transform: scale(1.12) rotate(0); }
     }
     .bag.correct { animation: bagWin .55s ease-out; filter: drop-shadow(0 0 10px rgba(242,205,106,.9)); }
+
+    /* Saklayanın hazırlık tezgâhı */
+    .prep-bar { display: none; align-items: center; gap: 8px; padding: 10px; margin-bottom: 12px; background: var(--cream); color: var(--ink); }
+    .prep-bar.on { display: flex; }
+    .prep-time { font: 700 26px/1 var(--serif); min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; }
+    .prep-time.late { color: var(--madder); }
+    .prep-bar .btn { padding: 9px 12px; }
+    .prep-bar .btn-ready { margin-left: auto; background: var(--teal); color: var(--cream); border-bottom-color: #1d4a45; }
+    .prep-bar .btn-ready:disabled { background: var(--cream-2); color: var(--ink-soft); border-bottom-color: #c8b68c; }
+
+    /* Saklayan hazırlanırken diğer ekranlar kararır */
+    .blackout {
+      position: fixed; inset: 0; z-index: 1000; display: none; background: #000; color: #8d8470;
+      flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center;
+    }
+    body.dark { overflow: hidden; }
+    body.dark .blackout { display: flex; }
+    body.dark #klan-lobby { visibility: hidden; }
+    .blackout b { font: 400 88px/1 var(--serif); color: var(--saffron); font-variant-numeric: tabular-nums; }
+    .blackout p { margin: 0; font: 18px/1.4 var(--serif); overflow-wrap: anywhere; }
 
     /* Esnaf defteri */
     .sidebar { width: 270px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
@@ -488,7 +571,8 @@ INDEX_HTML = r"""<!doctype html>
     .result-info { color: var(--ink); border-style: dashed; }
 
     /* Ortak lobi katmanı */
-    #klan-lobby { background: var(--cream); color: var(--ink); border: 0; border-top: 5px solid var(--madder); border-radius: 0; box-shadow: 0 6px 14px rgba(0,0,0,.4); }
+    /* bags can lie anywhere on the rug, so the box stays off it */
+    #klan-lobby { left: auto; right: 14px; background: var(--cream); color: var(--ink); border: 0; border-top: 5px solid var(--madder); border-radius: 0; box-shadow: 0 6px 14px rgba(0,0,0,.4); }
     #klan-lobby small { color: var(--ink-soft); }
     #klan-lobby select { background: #fff; color: var(--ink); border: 1px solid var(--ink-soft); border-radius: 0; }
     #klan-lobby .klan-icon, #klan-toast .klan-icon { display: none; }
@@ -502,6 +586,7 @@ INDEX_HTML = r"""<!doctype html>
       .game-area { flex-direction: column; overflow: visible; padding-bottom: 90px; }
       .bags-container { height: 62vh; flex: none; }
       .sidebar { width: 100%; overflow: visible; }
+      body.in-round #klan-lobby { visibility: hidden; }
     }
     @media (max-width: 600px) {
       .bags-container { --bag-w: 54px; --bag-h: 62px; min-height: 340px; outline-offset: -9px; border-width: 4px; }
@@ -511,6 +596,7 @@ INDEX_HTML = r"""<!doctype html>
       .header h1 { font-size: 24px; }
       .canvas-section { padding: 10px; }
       .canvas-title { font-size: 10px; letter-spacing: .1em; }
+      .prep-bar .btn { flex: 1; padding: 10px 6px; font-size: 13px; letter-spacing: .02em; }
     }
   </style>
 </head>
@@ -524,6 +610,11 @@ INDEX_HTML = r"""<!doctype html>
     <div class="game-area">
       <div class="canvas-section">
         <div class="canvas-title" id="boardTitle">Kapalıçarşı &middot; keseyi bul</div>
+        <div class="prep-bar" id="prepBar">
+          <span class="prep-time" id="prepTime">1:00</span>
+          <button class="btn" id="mixNumbersBtn">Sayıları karıştır</button>
+          <button class="btn btn-ready" id="readyBtn" disabled>Hazırım</button>
+        </div>
         <div class="bags-container" id="bagsContainer"></div>
       </div>
 
@@ -558,20 +649,23 @@ INDEX_HTML = r"""<!doctype html>
       </div>
     </div>
   </div>
-
+  <div class="blackout" id="blackout" role="status">
+    <p id="blackoutText"></p>
+    <b id="blackoutTime"></b>
+    <p>Hazır olunca ekranın açılacak.</p>
+  </div>
   <script>
     let ws, pid = null, isJoined = false;
     let gameState = {
-      round: 0, hider_id: null, guesser_id: null, removed_bags: [], bag_positions: {},
+      round: 0, hider_id: null, guesser_id: null, removed_bags: [], bag_positions: {}, money_bag: null,
       game_status: "waiting", players: [], last_guess_result: null, wrong_count: 0
     };
 
     let drag = null;          // hider's bag being shuffled: {bag, id, startX, startY, offX, offY, moved, lastSent}
     let dragEndedAt = 0;      // a drag ends with a click event; it must not count as hide/guess
-    let renderPending = false; // state arrived mid-drag: redraw once the bag is dropped
-    let myHiddenBag = null;   // only known to the hider
-    const DRAG_THRESHOLD = 6;  // px: less is a tap (hide / guess), more is a shuffle
-    const STATUS_TR = { waiting: "Bekleniyor", hiding: "Saklanıyor", playing: "Aranıyor", round_finished: "Tur bitti" };
+    let prepEndsAt = 0;       // performance.now() when the hider's time runs out
+    const DRAG_THRESHOLD = 6;  // px: less is a tap (hide / guess), more moves the bag
+    const STATUS_TR = { waiting: "Bekleniyor", hiding: "Hazırlanıyor", playing: "Aranıyor", round_finished: "Tur bitti" };
 
     function $(id) { return document.getElementById(id); }
     function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
@@ -601,7 +695,7 @@ INDEX_HTML = r"""<!doctype html>
         $("playerName").value = msg.name || $("playerName").value;
         $("playerName").disabled = true;
         updateStatus("Hoş geldin, " + msg.name + ".");
-        renderPlayers(); renderBags(); updateRoundInfo();
+        renderPlayers(); renderBags(); updateRoundInfo(); renderPrep();
       }
 
       else if (type === "state") {
@@ -611,30 +705,23 @@ INDEX_HTML = r"""<!doctype html>
         gameState.guesser_id = msg.guesser_id;
         gameState.removed_bags = msg.removed_bags || [];
         gameState.bag_positions = msg.bag_positions || {};
+        gameState.money_bag = msg.money_bag;
         gameState.game_status = msg.game_status || "waiting";
+        prepEndsAt = performance.now() + (msg.prep_left || 0) * 1000;
         gameState.last_guess_result = msg.last_guess_result;
         gameState.wrong_count = msg.wrong_count || 0;
-        renderPlayers(); renderBags(); updateStatusBadge(); updateRoundInfo();
+        renderPlayers(); renderBags(); updateStatusBadge(); updateRoundInfo(); renderPrep();
       }
 
       else if (type === "round_start") {
-        myHiddenBag = null;
         $("resultCard").style.display = "none";
-        updateStatus("Tur başladı: " + msg.hider_name + " parayı saklıyor...");
       }
 
-      else if (type === "you_hid") {
-        myHiddenBag = msg.bag;
-        renderBags();
-        updateStatus("Para " + (msg.bag + 1) + " numaralı kesede. Şimdi keseleri karıştır!");
-      }
-
-      else if (type === "money_hidden") {
-        if (pid !== gameState.hider_id) updateStatus("Para saklandı! " + msg.guesser_name + ", bul bakalım.");
+      else if (type === "auto_picked") {
+        showResult("Süre doldu. Seçim yapmadığın için para rastgele bir keseye kondu.", "info");
       }
 
       else if (type === "player_left") {
-        myHiddenBag = null;
         showResult(msg.msg, "info");
       }
 
@@ -655,7 +742,6 @@ INDEX_HTML = r"""<!doctype html>
       }
 
       else if (type === "roles_swapped") {
-        myHiddenBag = null;
         showResult("Roller değişti: şimdi " + msg.hider_name + " saklıyor", "info");
       }
 
@@ -663,7 +749,6 @@ INDEX_HTML = r"""<!doctype html>
         const bag = String(msg.bag);
         if (gameState.bag_positions[bag]) {
           gameState.bag_positions[bag] = { x: msg.x, y: msg.y };
-          // move just that bag (a full re-render would drop the bag the hider is dragging)
           const node = document.querySelector('.bag[data-index="' + bag + '"]');
           if (node && !(drag && drag.bag === node)) placeBag(node, gameState.bag_positions[bag]);
         }
@@ -691,27 +776,51 @@ INDEX_HTML = r"""<!doctype html>
       $("startBtn").style.display = canStart ? "block" : "none";
     }
 
+    // The ten bags stay in the page, so a shuffle slides them to their new places
+    const bagNodes = Array.from({ length: 10 }, (_, i) => {
+      const bag = el("div", "bag");
+      bag.textContent = i + 1;
+      bag.dataset.index = i;
+      bag.addEventListener("pointerdown", onBagDragStart);
+      bag.addEventListener("pointermove", onBagDragMove);
+      bag.addEventListener("pointerup", onBagDragEnd);
+      bag.addEventListener("pointercancel", onBagDragEnd);
+      $("bagsContainer").appendChild(bag);
+      return bag;
+    });
+
     function renderBags() {
-      if (drag) { renderPending = true; return; }   // don't pull the bag out from under the finger
+      bagNodes.forEach((bag, i) => {
+        bag.classList.toggle("removed", gameState.removed_bags.includes(i));
+        bag.classList.toggle("money-here", gameState.money_bag === i);
+        if (drag && drag.bag === bag) return;   // don't pull the bag out from under the finger
+        placeBag(bag, gameState.bag_positions[String(i)] || { x: (i % 5) / 4, y: 0.1 + Math.floor(i / 5) * 0.8 });
+      });
       const container = $("bagsContainer");
-      container.textContent = "";
-      for (let i = 0; i < 10; i++) {
-        const pos = gameState.bag_positions[String(i)] || { x: (i % 5) / 4, y: 0.1 + Math.floor(i / 5) * 0.8 };
-        const bag = el("div", "bag", String(i + 1));
-        if (gameState.removed_bags.includes(i)) bag.classList.add("removed");
-        if (i === myHiddenBag && pid === gameState.hider_id) bag.classList.add("money-here");
-        placeBag(bag, pos);
-        bag.dataset.index = i;
-        bag.addEventListener("pointerdown", onBagDragStart);
-        bag.addEventListener("pointermove", onBagDragMove);
-        bag.addEventListener("pointerup", onBagDragEnd);
-        bag.addEventListener("pointercancel", onBagDragEnd);
-        container.appendChild(bag);
-      }
-      container.classList.toggle("can-drag", canShuffle());
-      const picking = (pid === gameState.hider_id && gameState.game_status === "hiding") ||
-                      (pid === gameState.guesser_id && gameState.game_status === "playing");
-      container.classList.toggle("can-pick", isJoined && picking);
+      container.classList.toggle("can-drag", amPreparing());
+      container.classList.toggle("can-pick", (amPreparing() && !moneyPlaced()) ||
+        (isJoined && pid === gameState.guesser_id && gameState.game_status === "playing"));
+    }
+
+    // Hider: time and buttons. Everyone else in the room: a black screen.
+    function renderPrep() {
+      const preparing = gameState.game_status === "hiding" && isJoined;
+      $("prepBar").classList.toggle("on", amPreparing());
+      $("readyBtn").disabled = !moneyPlaced();
+      document.body.classList.toggle("in-round", gameState.game_status === "hiding" || gameState.game_status === "playing");
+      document.body.classList.toggle("dark", preparing && !amPreparing());
+      const hider = gameState.players.find((p) => p.id === gameState.hider_id);
+      $("blackoutText").textContent = (hider ? hider.name : "Rakibin") + " parayı saklıyor";
+      tickPrep();
+    }
+
+    function tickPrep() {
+      if (gameState.game_status !== "hiding") return;
+      const left = Math.max(0, Math.ceil((prepEndsAt - performance.now()) / 1000));
+      const text = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+      $("prepTime").textContent = text;
+      $("prepTime").classList.toggle("late", left <= 10);
+      $("blackoutTime").textContent = text;
     }
 
     // Positions are fractions of the free board area, so every screen shows the whole board
@@ -720,14 +829,15 @@ INDEX_HTML = r"""<!doctype html>
       bag.style.top = 'calc((100% - var(--bag-h)) * ' + pos.y + ')';
     }
 
-    function canShuffle() {
-      return isJoined && pid === gameState.hider_id &&
-        (gameState.game_status === "hiding" || gameState.game_status === "playing");
+    function moneyPlaced() { return Number.isInteger(gameState.money_bag); }
+
+    function amPreparing() {
+      return isJoined && pid === gameState.hider_id && gameState.game_status === "hiding";
     }
 
     function onBagDragStart(e) {
       const bag = e.currentTarget;
-      if (!canShuffle() || bag.classList.contains("removed")) return;
+      if (!amPreparing() || drag) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
       const rect = bag.getBoundingClientRect();
       drag = { bag, id: e.pointerId, startX: e.clientX, startY: e.clientY,
@@ -746,10 +856,12 @@ INDEX_HTML = r"""<!doctype html>
       };
     }
 
+    function send(type, data) {
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type, data }));
+    }
+
     function sendBagMove(pos) {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "bag_move", data: { bag: parseInt(drag.bag.dataset.index), x: pos.x, y: pos.y } }));
-      }
+      send("bag_move", { bag: parseInt(drag.bag.dataset.index), x: pos.x, y: pos.y });
     }
 
     function onBagDragMove(e) {
@@ -762,7 +874,7 @@ INDEX_HTML = r"""<!doctype html>
       e.preventDefault();
       const pos = dragFraction(e);
       placeBag(drag.bag, pos);
-      // live updates (throttled) so the guesser can follow the shuffle
+      // throttled updates: if the time runs out mid-drag, the bag stays where it was seen last
       const now = Date.now();
       if (now - drag.lastSent > 60) { drag.lastSent = now; sendBagMove(pos); }
     }
@@ -779,7 +891,7 @@ INDEX_HTML = r"""<!doctype html>
         dragEndedAt = Date.now();          // the click that follows this drag is not a pick
       }
       drag = null;
-      if (renderPending) { renderPending = false; renderBags(); }
+      renderBags();
     }
 
     function onBagClick(e) {
@@ -787,16 +899,8 @@ INDEX_HTML = r"""<!doctype html>
       const target = e.target.closest ? e.target.closest(".bag") : e.target;
       if (!target || !target.classList.contains("bag") || target.classList.contains("removed")) return;
       const bagIndex = parseInt(target.dataset.index);
-      if (!ws || ws.readyState !== WebSocket.OPEN) return;
-      // the hider picks the bag for the money
-      if (pid === gameState.hider_id && gameState.game_status === "hiding") {
-        ws.send(JSON.stringify({ type: "hide", data: { bag: bagIndex } }));
-        return;
-      }
-      // only the guesser can guess
-      if (pid === gameState.guesser_id && gameState.game_status === "playing") {
-        ws.send(JSON.stringify({ type: "guess", data: { bag: bagIndex } }));
-      }
+      if (amPreparing() && !moneyPlaced()) send("hide", { bag: bagIndex });
+      else if (pid === gameState.guesser_id && gameState.game_status === "playing") send("guess", { bag: bagIndex });
     }
 
     function showResult(text, kind) {
@@ -820,17 +924,21 @@ INDEX_HTML = r"""<!doctype html>
 
       const title = $("boardTitle");
       if (st === "hiding" && pid === gameState.hider_id) {
-        title.textContent = "Bir keseye dokun: para oraya";
-        updateStatus("Saklayan sensin: parayı koyacağın keseye dokun.");
+        title.textContent = moneyPlaced() ? "Sürükle ya da karıştır" : "Dokun: parayı sakla";
+        updateStatus(moneyPlaced() ? "Para " + (gameState.money_bag + 1) + " numarada ve hep orada kalacak. Karıştır ya da Hazırım'a bas."
+                                   : "Saklayan sensin: parayı koyacağın keseye dokun.");
       } else if (st === "hiding") {
         title.textContent = "Para saklanıyor";
-        updateStatus("Saklayanın parayı koymasını bekle...");
+        updateStatus("Para saklanıyor...");
       } else if (st === "playing" && pid === gameState.hider_id) {
-        title.textContent = "Keseleri sürükleyip karıştır";
+        title.textContent = "Rakibin arıyor";
+        updateStatus("Para " + (gameState.money_bag + 1) + " numaralı kesede. Rakibin arıyor...");
       } else if (st === "playing" && pid === gameState.guesser_id) {
-        title.textContent = "Paranın olduğu keseye dokun";
+        title.textContent = "Açmak için keseye dokun";
+        updateStatus("Sıra sende: para bu keselerden birinde.");
       } else if (st === "playing") {
-        title.textContent = "Arayan seçiyor";
+        title.textContent = "Keseler açılıyor";
+        updateStatus("Arayan keseleri açıyor...");
       } else if (st === "waiting") {
         title.textContent = "Kapalıçarşı · keseyi bul";
         if (isJoined) updateStatus(gameState.players.length >= 2 ? "Herkes hazır, ev sahibi pazarı açabilir." : "İkinci oyuncu bekleniyor...");
@@ -843,9 +951,10 @@ INDEX_HTML = r"""<!doctype html>
       const name = ($("playerName").value || "Misafir").trim();
       if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "join", name: name }));
     });
-    $("startBtn").addEventListener("click", () => {
-      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "start_game" }));
-    });
+    $("startBtn").addEventListener("click", () => send("start_game"));
+    $("mixNumbersBtn").addEventListener("click", () => send("shuffle"));
+    $("readyBtn").addEventListener("click", () => send("ready"));
+    setInterval(tickPrep, 250);
     $("bagsContainer").addEventListener("click", onBagClick);
 
     showURL();
