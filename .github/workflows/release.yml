@@ -1,0 +1,56 @@
+# Builds K-LAN.exe and publishes a GitHub release when a version tag is pushed:
+#   git tag -a v1.9.0 --cleanup=verbatim -F notes.md
+#   git push origin v1.9.0
+# The first line of the tag message is the title, the rest is the release notes.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller pillow
+
+      - name: Build K-LAN.exe
+        run: echo E | python build-tools/build_exe.py
+
+      - name: Check that the exe serves every game
+        run: |
+          port=8100
+          for game in games/*_game.py; do
+            port=$((port + 1))
+            ./dist/K-LAN.exe --run-game "$game" --port "$port" &
+            curl -sSf -o /dev/null --retry 30 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/"
+            echo "ok: $game"
+          done
+          taskkill //F //IM K-LAN.exe
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # checkout keeps only the commit; fetch the tag itself for its message
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          git tag -l --format='%(contents:body)' "$TAG" > notes.md
+          title=$(git tag -l --format='%(contents:subject)' "$TAG")
+          gh release create "$TAG" dist/K-LAN.exe --verify-tag --title "$title" --notes-file notes.md
