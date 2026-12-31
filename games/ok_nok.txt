@@ -1,0 +1,94 @@
+# OK mu NOK mu? soruları
+# Her satıra bir durum yazın. Oyuncular bunun OK mu, NOK mu (uygun değil) olduğunu oylar.
+# - Doğru cevabı yoktur: tartışma çıkaracak durumlar en iyisidir.
+# - # ile başlayan satırlar ve boş satırlar yok sayılır.
+# - Dosya her yeni oyunda yeniden okunur: sunucuyu kapatmadan soru ekleyebilirsiniz.
+
+# Telefon ve mesajlaşma
+Mesajı görüp ertesi gün cevap vermek
+"Yoldayım" yazıp evden yeni çıkmak
+Bir dakikalık konu için beş dakikalık sesli mesaj atmak
+Doğum günü mesajına sadece "sağ ol" yazmak
+Gruptan haber vermeden çıkmak
+Yemek masasında telefona bakmak
+Arkadaşının telefonunda fotoğraf ararken yana kaydırmaya devam etmek
+Haber vermeden görüntülü aramak
+Gece 1'den sonra mesaj atmak
+Eski mesajların ekran görüntüsünü saklamak
+Toplu taşımada videoyu hoparlörden izlemek
+Telefonu açmayıp "Ne oldu?" diye mesaj atmak
+
+# Yemek
+Pizzaya ananas koymak
+Menemene soğan koymak
+Makarnayı ekmekle yemek
+Başkasının tabağından sormadan patates almak
+Son dilimi sormadan yemek
+Mantıya ketçap sıkmak
+Çayı şekerli içmek
+Kahvaltıda akşamdan kalan yemeği yemek
+Ketçabı patatesin üstüne boydan boya sıkmak
+Restoranda yemeği geri göndermek
+Yemeğin tadına bakmadan tuz atmak
+Buzdolabındaki isimli yemeği yemek
+Kola ile çiğ köfte yemek
+Yere düşen lokmayı "üç saniye kuralı" ile yemek
+
+# Arkadaşlık
+Buluşmaya yarım saat geç kalmak
+Son dakikada planı iptal etmek
+Borcu hatırlatmak
+Hesabı kuruşu kuruşuna bölmek
+Beğenmediğin hediyeyi başkasına hediye etmek
+Arkadaşına dişinde maydanoz kaldığını söylememek
+Arkadaşının eski sevgilisiyle arkadaş kalmak
+Ödünç aldığın kitabı bir yıl geri vermemek
+Davet edildiğin eve eli boş gitmek
+Habersiz misafirliğe gitmek
+Aynı hikâyeyi üçüncü kez anlatan arkadaşı uyarmak
+Arkadaşının fotoğrafını kötü çıktığı hâlde paylaşmak
+Partiden kimseye veda etmeden ayrılmak
+
+# Ev
+Ayakkabıyla eve girmek
+Bulaşığı "suda beklesin" diye bırakmak
+Pazar sabahı elektrikli süpürge çalıştırmak
+Klimayı 18 dereceye ayarlamak
+Çorapla uyumak
+Yatağı hiç toplamamak
+Alarmı beş dakika arayla altı kez kurmak
+Biten tuvalet kâğıdını değiştirmeden çıkmak
+Boş sürahiyi dolaba geri koymak
+Çamaşırları sandalyede biriktirmek
+
+# İş ve okul
+Toplantıda kamerayı kapalı tutmak
+Tatildeyken iş mesajına cevap vermek
+Hasta değilken hastalık izni almak
+Grup ödevinde hiçbir şey yapmayıp adını yazdırmak
+Sınavdan çıkınca cevapları tartışmak
+"Müsait misin?" yazıp konuyu söylememek
+Cuma akşamı beşte iş göndermek
+Öğle yemeğini masada balıkla yemek
+
+# Toplum içinde
+Boş otobüste birinin tam yanına oturmak
+Asansörde tanımadığın biriyle sohbet etmek
+Sinemada yüksek sesle yorum yapmak
+Uçak iner inmez ayağa kalkmak
+Uçakta koltuğu sonuna kadar yatırmak
+Sırada önündekine "tek ürünüm var" demek
+Tanıdık birini görünce görmemiş gibi yapmak
+Kafede bir kahveyle dört saat oturmak
+Yürüyen merdivenin solunda durmak
+Plajda kendi müziğini açmak
+
+# Dizi, oyun, eğlence
+Birlikte izlenen dizinin bölümünü gizlice önden izlemek
+Diziyi 1,5 kat hızda izlemek
+Bir haftalık bölüme spoiler vermek
+Oyunda kaybedince "zaten ciddi oynamıyordum" demek
+Tombalada iki kartla oynamak
+Karaokede mikrofonu bırakmamak
+Aralık başlamadan yılbaşı ağacı kurmak
+Filmi yarısında bırakmak

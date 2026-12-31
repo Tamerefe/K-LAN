@@ -54,6 +54,7 @@ Bilgisayarda bir kumanda açılır, herkes QR kodu okutup tarayıcıdan katılı
 |---|---|---|---|
 | [Tombala](#tombala) | 2+ | 15–30 dk | Yılbaşı masası: kart, fasulye, pul torbası |
 | [Bilgi Yarışması](#bilgi-yarışması) | 1+ | 5–15 dk | Çoktan seçmeli, hızlı olan çok puan alır |
+| [OK mu NOK mu?](#ok-mu-nok-mu) | 2+ | 5–15 dk | Bu davranış olur mu, olmaz mı? Gizli oy, açık sonuç |
 | [Trust No One](#trust-no-one) | 3+ | 10–20 dk | Aranızdaki sabotajcıyı bulun |
 | [Kiss · Kill · Marry](#kiss--kill--marry) | 2+ | istediğin kadar | Çoğunlukla aynı seçen puan alır |
 | [Money Bags](#money-bags) | 2 | 5–10 dk | Biri parayı keseye saklar, diğeri arar |
@@ -83,6 +84,19 @@ Soru herkesin ekranında aynı anda çıkar.
 4. Doğru cevap **500–1000 puan** getirir: ne kadar hızlıysan o kadar çok. Yanlış ya da boş: 0.
 
 Sorular `games/sorular.txt` dosyasından gelir, [kendi sorularını ekleyebilirsin](#kendi-sorularını-ve-karakterlerini-ekle).
+
+### OK mu NOK mu?
+
+![OK mu NOK mu](docs/images/ok-nok.jpg)
+
+Ekrana bir durum gelir: "Pizzaya ananas koymak", "Ayakkabıyla eve girmek"... Herkes gizlice damgasını basar: **OK** (olur) ya da **NOK** (olmaz).
+
+1. Host lobide soru sayısını (5 / 10 / 15 / 20 / 30) seçip oyunu başlatır.
+2. Her soru için **30 saniye** var. Oylama kapanana kadar fikrini değiştirebilirsin; kimin ne dediği o sırada görünmez.
+3. Herkes oy verince ya da süre dolunca kimin ne dediği açılır. Çoğunlukla aynı fikirde olan **1 puan** alır, berabere kalırsa kimse almaz.
+4. Oyun sonunda en uyumlu ikili, en zıt ikili ve çoğunluğa en çok ters düşen kişi açıklanır.
+
+Sorular `games/ok_nok.txt` dosyasından gelir, [kendi sorularını ekleyebilirsin](#kendi-sorularını-ve-karakterlerini-ekle).
 
 ### Trust No One
 
@@ -216,6 +230,8 @@ Türkiye'nin başkenti neresidir? | Ankara | İstanbul | İzmir | Bursa
 
 Dosya her yeni yarışmada yeniden okunur, sunucuyu kapatmana gerek yok. Hatalı satırlar sunucu konsolunda uyarıyla atlanır.
 
+**OK mu NOK mu?**: `games/ok_nok.txt` dosyasında her satıra bir durum yaz. Doğru cevabı olmayan, tartışma çıkaracak durumlar en iyisidir. Bu dosya da her yeni oyunda yeniden okunur.
+
 **Kiss · Kill · Marry**: `games/character.txt` dosyasında her satıra bir isim yaz.
 
 ---
@@ -308,10 +324,12 @@ K-LAN/
 ├── games/
 │   ├── tombala_game.py
 │   ├── bilgi_yarismasi_game.py
+│   ├── ok_nok_game.py
 │   ├── trustnoone_game.py
 │   ├── kkm_game.py
 │   ├── money_bags_game.py
 │   ├── sorular.txt            # Bilgi Yarışması soruları
+│   ├── ok_nok.txt             # OK mu NOK mu? soruları
 │   └── character.txt          # KKM karakterleri
 └── lan/
     ├── lan_server.py          # WebSocket sunucu, lobi, host, yeniden bağlanma

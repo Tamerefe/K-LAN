@@ -30,6 +30,13 @@ Bu klasör, LAN üzerinden oynanabilen çok oyunculu oyunları içerir.
 - **Oyuncu:** 1+ kişi
 - **Özelleştirme:** `sorular.txt` dosyasına `Soru | Doğru | Yanlış | Yanlış | Yanlış` biçiminde soru ekleyin
 
+### ✅ OK mu NOK mu?
+- **Dosya:** `ok_nok_game.py`
+- **Açıklama:** Bir durumun OK mu NOK mu olduğu gizlice oylanır; çoğunlukla aynı fikirde olan puan alır
+- **Başlatma:** `python games/ok_nok_game.py`
+- **Oyuncu:** 2+ kişi
+- **Özelleştirme:** `ok_nok.txt` dosyasında her satıra bir durum yazın
+
 ### 💰 Money Bags
 - **Dosya:** `money_bags_game.py`
 - **Açıklama:** Biri parayı 10 torbadan birine saklar, diğeri bulmaya çalışır; roller her tur değişir

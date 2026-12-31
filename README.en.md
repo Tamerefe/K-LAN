@@ -56,6 +56,7 @@ A remote-style panel opens on the computer; everyone scans a QR code and joins i
 |---|---|---|---|
 | [Tombala](#tombala) | 2+ | 15–30 min | Turkish New Year's bingo: ticket, beans, a bag of tiles |
 | [Bilgi Yarışması (Quiz)](#bilgi-yarışması-quiz) | 1+ | 5–15 min | Multiple choice, faster answers score more |
+| [OK mu NOK mu? (OK or not OK)](#ok-mu-nok-mu-ok-or-not-ok) | 2+ | 5–15 min | Is this acceptable? Secret vote, open result |
 | [Trust No One](#trust-no-one) | 3+ | 10–20 min | Find the saboteur among you |
 | [Kiss · Kill · Marry](#kiss--kill--marry) | 2+ | as long as you like | Score by picking what others pick |
 | [Money Bags](#money-bags) | 2 | 5–10 min | One hides the money in a sack, the other searches |
@@ -85,6 +86,19 @@ The question appears on every screen at the same time.
 4. A correct answer is worth **500–1000 points**: the faster, the more. Wrong or blank: 0.
 
 Questions come from `games/sorular.txt`; [you can add your own](#add-your-own-questions-and-characters).
+
+### OK mu NOK mu? (OK or not OK)
+
+![OK mu NOK mu](docs/images/ok-nok.jpg)
+
+A situation appears: "Pineapple on pizza", "Walking into the house with shoes on"... Everyone secretly stamps it **OK** or **NOK** (not OK).
+
+1. In the lobby, the host picks how many questions (5 / 10 / 15 / 20 / 30) and starts.
+2. Each question has **30 seconds**. You can change your mind until voting closes; nobody sees the votes meanwhile.
+3. When everyone has voted or time runs out, it shows who said what. Siding with the majority is worth **1 point**; a tie gives nothing.
+4. At the end the game names the pair who agree most, the pair who agree least, and whoever went against the majority most.
+
+Questions come from `games/ok_nok.txt`; [you can add your own](#add-your-own-questions-and-characters).
 
 ### Trust No One
 
@@ -218,6 +232,8 @@ What is the capital of Turkey? | Ankara | Istanbul | Izmir | Bursa
 
 The file is read again for every new quiz, so there's no need to restart the server. Broken lines are skipped with a warning in the server console.
 
+**OK mu NOK mu?**: write one situation per line in `games/ok_nok.txt`. Ones with no right answer, that start an argument, work best. This file is also read again for every new game.
+
 **Kiss · Kill · Marry**: write one name per line in `games/character.txt`.
 
 ---
@@ -310,10 +326,12 @@ K-LAN/
 ├── games/
 │   ├── tombala_game.py
 │   ├── bilgi_yarismasi_game.py
+│   ├── ok_nok_game.py
 │   ├── trustnoone_game.py
 │   ├── kkm_game.py
 │   ├── money_bags_game.py
 │   ├── sorular.txt            # Quiz questions
+│   ├── ok_nok.txt             # OK mu NOK mu? questions
 │   └── character.txt          # KKM characters
 └── lan/
     ├── lan_server.py          # WebSocket server, lobby, host, reconnect
